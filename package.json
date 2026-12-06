@@ -19,7 +19,6 @@
   "devEngines": {
     "packageManager": {
       "name": "npm",
-      "version": "11.18.0"
     }
   },
   "workspaces": [
