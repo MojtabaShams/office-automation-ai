@@ -1,4 +1,4 @@
-﻿# Runtime dependencies for the Office Automation AI agent.
+# Runtime dependencies for the Office Automation AI agent.
 # Versions are pinned to the ones the project is verified against (Python 3.11+).
 
 # --- web framework -----------------------------------------------------------
