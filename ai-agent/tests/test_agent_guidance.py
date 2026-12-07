@@ -35,11 +35,14 @@ def test_field_guidelines_tool_returns_seeded_rules_and_examples(client) -> None
     assert "امور خانوادگی" in answer
 
 
-def test_chat_injects_specific_field_guidelines(client, auth, monkeypatch) -> None:
+def test_chat_injects_specific_field_guidelines(
+    client, employee_auth, monkeypatch
+) -> None:
     from app.agents.runner import AgentTurnResult
     from app.core.database import SessionLocal
     from app.models.user import User
-    from app.services import chat_service, form_service
+    from app.repositories import session_repo
+    from app.services import chat_service, form_service, process_flow_service
 
     captured: dict = {}
 
@@ -51,12 +54,22 @@ def test_chat_injects_specific_field_guidelines(client, auth, monkeypatch) -> No
     db = SessionLocal()
     try:
         form_service.sync_field_guidelines(db)
-        user = db.get(User, auth["user"]["id"])
+        user = db.get(User, employee_auth["user"]["id"])
+        leave_process = next(
+            process
+            for process in process_flow_service.published_processes(db, user)
+            if "leave" in f"{process.get('code', '')} {process.get('title', '')}".lower()
+            or "مرخصی" in process.get("title", "")
+        )
+        session = session_repo.create_chat_session(db, user.id)
+        session_repo.set_guidance(
+            db, session, process_id=leave_process["id"], stage="stepper_ready"
+        )
         outcome = chat_service.handle_chat(
             db,
             user=user,
             message="منظور از دلیل مرخصی چیست؟",
-            new_session=True,
+            session_id=session.id,
         )
     finally:
         db.close()

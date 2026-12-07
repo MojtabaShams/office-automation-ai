@@ -16,7 +16,15 @@ from app.models.chat import ChatSession
 from app.models.user import User
 from app.repositories import session_repo
 
-from . import chat_attachment_service, form_service, intent_service, memory_service, process_flow_service
+from . import (
+    chat_attachment_service,
+    form_prefill_service,
+    form_service,
+    intent_service,
+    memory_service,
+    process_access_service,
+    process_flow_service,
+)
 from .auth_service import public_user
 
 logger = logging.getLogger(__name__)
@@ -67,18 +75,20 @@ def _resolve_session(
     return session_repo.create_chat_session(db, user.id)
 
 
-def _resolve_process_id(db: Session, keywords: tuple[str, ...]) -> str | None:
+def _resolve_process_id(
+    db: Session, keywords: tuple[str, ...], user: User | None = None
+) -> str | None:
     try:
-        from app.services import process_service
-
-        processes = process_service.list_definitions(db, status="active", published_only=True)
+        processes = process_flow_service.published_processes(db, user)
     except Exception:
         return None
     for proc in processes:
         haystack = f"{proc.get('id', '')} {proc.get('title', '')} {proc.get('code', '')}".lower()
-        if any(keyword.lower() in haystack for keyword in keywords):
+        if (
+            any(keyword.lower() in haystack for keyword in keywords)
+        ):
             return proc.get("id")
-    return processes[0].get("id") if processes else None
+    return None
 
 
 def _pending_leave_slots(db: Session, session: ChatSession | None) -> dict | None:
@@ -104,22 +114,38 @@ def _looks_like_field_question(message: str) -> bool:
     return any(marker in lowered for marker in markers)
 
 
-def _resolve_field_form_id(db: Session, session: ChatSession | None, message: str) -> str | None:
-    if session and session.pending_form_id:
-        if form_service.get_form(db, session.pending_form_id):
-            return session.pending_form_id
-    form_id = form_service.find_form_id(db, message)
-    if form_id:
-        return form_id
+def _resolve_field_form_id(
+    db: Session, session: ChatSession | None, message: str, user: User
+) -> str | None:
+    if session is None or not session.pending_process_id:
+        return None
+    try:
+        stepper = process_flow_service.stepper_payload(
+            db, session.pending_process_id, user=user
+        )
+    except NotFound:
+        return None
 
-    lowered = message.lower()
-    forms = form_service.list_forms(db)
-    matches = [
-        form["form_id"]
-        for form in forms
-        if any(part in lowered for part in re.split(r"[_\s]+", form["form_id"]) if len(part) > 3)
+    forms = [
+        form
+        for step in stepper.get("steps") or []
+        if step.get("collectsInput")
+        for form in step.get("forms") or []
     ]
-    return matches[0] if len(matches) == 1 else None
+    if len(forms) == 1:
+        return str(forms[0].get("form_id") or "") or None
+
+    normalized = message.casefold()
+    matches = [
+        form
+        for form in forms
+        if any(
+            marker
+            and str(marker).casefold() in normalized
+            for marker in (form.get("title"), form.get("form_id"))
+        )
+    ]
+    return str(matches[0].get("form_id")) if len(matches) == 1 else None
 
 
 def _looks_like_leave_date_answer(message: str, entities: dict) -> bool:
@@ -135,6 +161,28 @@ def _looks_like_leave_date_answer(message: str, entities: dict) -> bool:
             "mehr", "aban", "azar", "dey", "bahman", "esfand",
         )
     )
+
+
+def _prefill_stepper_for_turn(
+    db: Session,
+    session: ChatSession,
+    stepper: dict,
+    *,
+    message: str,
+    user: User,
+) -> dict:
+    history = form_prefill_service.conversation_history(
+        db,
+        session.id,
+        current_message=message,
+    )
+    return form_prefill_service.prefill_stepper(
+        process_access_service.filter_stepper_for_user(stepper, user),
+        history,
+        user_context=intent_service.user_context(user),
+    )
+
+
 def handle_chat(
     db: Session,
     *,
@@ -216,7 +264,7 @@ def handle_chat(
     if user is not None and not is_field_question and (
         detected == "leave_request" or is_slot_continuation
     ):
-        process_id = _resolve_process_id(db, ("leave", "مرخصی"))
+        process_id = _resolve_process_id(db, ("leave", "مرخصی"), user)
         if process_id:
             try:
                 entities = dict(pending_slots or {})
@@ -252,7 +300,9 @@ def handle_chat(
                     intent_service.get_user_profile(db, user.id),
                 )
                 activity.record("populate_form")
-                stepper = process_flow_service.stepper_payload(db, process_id, prefill=prefill)
+                stepper = process_flow_service.stepper_payload(
+                    db, process_id, prefill=prefill, user=user
+                )
             except Exception:
                 logger.exception("Could not prepare the leave request form for user %s", user.id)
                 return ChatOutcome(
@@ -264,6 +314,13 @@ def handle_chat(
                     intent="leave_request",
                 )
             if stepper:
+                stepper = _prefill_stepper_for_turn(
+                    db,
+                    session,
+                    stepper,
+                    message=message,
+                    user=user,
+                )
                 session_repo.add_message(db, session, role="user", content=message, intent=detected)
                 session_repo.add_message(
                     db,
@@ -272,12 +329,13 @@ def handle_chat(
                     content="فرایند درخواست مرخصی را برایتان باز کردم؛ مراحل را تکمیل کنید.",
                     intent="leave_request",
                     process_id=process_id,
+                    meta={"stepper": stepper},
                 )
                 action_fields = {
                     key: prefill[key]
                     for key in (
                         "applicant_name", "full_name", "employee_name", "employee_id",
-                        "start_date", "end_date", "duration_days",
+                        "start_date", "end_date", "duration_days", "leave_type",
                     )
                     if prefill.get(key) is not None
                 }
@@ -291,8 +349,89 @@ def handle_chat(
                     intent="leave_request",
                     action={"action": "OPEN_AND_FILL_FORM", "form_id": "leave_request", "fields": action_fields},
                 )
+    if (
+        user is not None
+        and not is_field_question
+        and detected == "mission_request"
+        and "پیگیری" not in message
+        and "وضعیت" not in message
+    ):
+        process_id = _resolve_process_id(db, ("mission", "ماموریت"), user)
+        if process_id:
+            try:
+                entities = intent_service.extract_entities(message)
+                prefill = intent_service.build_prefill(
+                    "mission_request",
+                    entities,
+                    intent_service.get_user_profile(db, user.id),
+                )
+                activity.record("populate_form")
+                stepper = process_flow_service.stepper_payload(
+                    db, process_id, prefill=prefill, user=user
+                )
+            except Exception:
+                logger.exception(
+                    "Could not prepare the mission request form for user %s", user.id
+                )
+                return ChatOutcome(
+                    status="error",
+                    message="آماده‌سازی فرم ماموریت ناموفق بود. لطفاً کمی بعد دوباره تلاش کنید.",
+                    user=public_user(user),
+                    session_id=session.id if session else None,
+                    activity=activity.collected(),
+                    intent="mission_request",
+                )
+            if stepper:
+                stepper = _prefill_stepper_for_turn(
+                    db,
+                    session,
+                    stepper,
+                    message=message,
+                    user=user,
+                )
+                session_repo.add_message(
+                    db, session, role="user", content=message, intent=detected
+                )
+                session_repo.add_message(
+                    db,
+                    session,
+                    role="assistant",
+                    content="فرایند درخواست ماموریت را برایتان باز کردم؛ مراحل را تکمیل کنید.",
+                    intent="mission_request",
+                    process_id=process_id,
+                    meta={"stepper": stepper},
+                )
+                action_fields = {
+                    key: prefill[key]
+                    for key in (
+                        "applicant_name",
+                        "full_name",
+                        "employee_name",
+                        "employee_id",
+                        "start_date",
+                        "end_date",
+                        "duration_days",
+                    )
+                    if prefill.get(key) is not None
+                }
+                return ChatOutcome(
+                    status="ok",
+                    message="فرایند درخواست ماموریت را برایتان باز کردم؛ مراحل را تکمیل کنید.",
+                    stepper=stepper,
+                    user=public_user(user),
+                    session_id=session.id,
+                    activity=activity.collected(),
+                    intent="mission_request",
+                    action={
+                        "action": "OPEN_AND_FILL_FORM",
+                        "form_id": "mission_request",
+                        "fields": action_fields,
+                    },
+                )
     if user is not None and detected == "construction_permit":
-        process_id = _resolve_process_id(db, ("construction", "پروانه", "ساختمان", "ساخت"))
+        process_id = _resolve_process_id(
+            db, ("construction", "پروانه", "ساختمان", "ساخت"), user
+        )
         if process_id:
             try:
                 entities = intent_service.extract_entities(message)
@@ -301,12 +440,28 @@ def handle_chat(
                     entities,
                     intent_service.user_context(user),
                 )
-                stepper = process_flow_service.stepper_payload(db, process_id, prefill=prefill)
+                stepper = process_flow_service.stepper_payload(
+                    db, process_id, prefill=prefill, user=user
+                )
             except Exception:
                 stepper = None
             if stepper:
+                stepper = _prefill_stepper_for_turn(
+                    db,
+                    session,
+                    stepper,
+                    message=message,
+                    user=user,
+                )
                 session_repo.add_message(db, session, role="user", content=message, intent=detected)
-                session_repo.add_message(db, session, role="assistant", content="فرایند پروانه ساختمانی را برایتان باز کردم؛ مراحل را تکمیل کنید.", process_id=process_id)
+                session_repo.add_message(
+                    db,
+                    session,
+                    role="assistant",
+                    content="فرایند پروانه ساختمانی را برایتان باز کردم؛ مراحل را تکمیل کنید.",
+                    process_id=process_id,
+                    meta={"stepper": stepper},
+                )
                 return ChatOutcome(
                     status="ok",
                     message="فرایند پروانه ساختمانی را برایتان باز کردم؛ مراحل را تکمیل کنید.",
@@ -348,7 +503,7 @@ def handle_chat(
 
     field_guidelines = ""
     if is_field_question:
-        form_id = _resolve_field_form_id(db, session, message)
+        form_id = _resolve_field_form_id(db, session, message, user)
         if form_id:
             set_agent_context(db=db, user_id=user.id)
             field_guidelines = get_field_guidelines.invoke(
@@ -386,6 +541,7 @@ def handle_chat(
             "activity": result.activities or None,
             "answer_model": result.answer_model,
             "ensemble_trace": result.ensemble_trace,
+            "stepper": result.stepper,
         },
     )
 
@@ -455,6 +611,7 @@ def session_messages(db: Session, user_id: str, session_id: str) -> dict:
                 "content": message.content,
                 "form_id": message.form_id,
                 "process_id": message.process_id,
+                "stepper": (message.meta or {}).get("stepper"),
                 "attachments": (message.meta or {}).get("attachments") or [],
                 "activity": (message.meta or {}).get("activity") or [],
                 "citations": message.citations,

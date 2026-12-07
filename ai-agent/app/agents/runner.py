@@ -3,19 +3,22 @@
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.services import knowledge_service
+from app.services import form_prefill_service, intent_service, knowledge_service
 
 from . import activity
+from .confirmation import looks_like_greeting
 from .ensemble import run_ensemble
 from .graph import build_graph
 from .llm import get_llm
 from .prompts import ANONYMOUS_PROMPT
+from .scope import is_out_of_scope
 from .tools import set_context
 
 logger = logging.getLogger(__name__)
@@ -122,11 +125,45 @@ def run_agent(
     if not reply:
         reply = "متوجه نشدم؛ می‌توانید درخواستتان را واضح‌تر بنویسید؟"
 
+    form_payload = result.get("form_payload")
+    process_payload = result.get("process_payload")
+    stepper_payload = result.get("stepper_payload")
+    has_process_form = bool(
+        process_payload and isinstance(process_payload.get("form"), dict)
+    )
+    if form_payload is not None or stepper_payload is not None or has_process_form:
+        history = form_prefill_service.conversation_history(
+            db,
+            session_id,
+            fallback=state.get("messages", []),
+            current_message=message,
+        )
+        user_context = intent_service.get_user_profile(db, user_id)
+        if form_payload is not None:
+            form_payload = form_prefill_service.prefill_form(
+                form_payload,
+                history,
+                user_context=user_context,
+            )
+        if stepper_payload is not None:
+            stepper_payload = form_prefill_service.prefill_stepper(
+                stepper_payload,
+                history,
+                user_context=user_context,
+            )
+        if process_payload and process_payload.get("form"):
+            process_payload = dict(process_payload)
+            process_payload["form"] = form_prefill_service.prefill_form(
+                process_payload["form"],
+                history,
+                user_context=user_context,
+            )
+
     return AgentTurnResult(
         reply=reply,
-        form=result.get("form_payload"),
-        process=result.get("process_payload"),
-        stepper=result.get("stepper_payload"),
+        form=form_payload,
+        process=process_payload,
+        stepper=stepper_payload,
         intent=result.get("intent") or "general",
         pending_form_id=result.get("pending_form_id"),
         pending_process_id=result.get("pending_process_id"),
@@ -145,6 +182,8 @@ def _answer_with_llm(prompt: str, message: str) -> str:
         turn = run_ensemble(system_prompt=prompt, messages=[HumanMessage(content=message)])
         if turn.message is not None and turn.reply.strip():
             return turn.reply.strip()
+        logger.warning("Anonymous ensemble unavailable; using deterministic fallback.")
+        return ""
 
     llm = get_llm()
     if llm is None:
@@ -165,6 +204,20 @@ def _answer_with_llm(prompt: str, message: str) -> str:
 
 def answer_anonymous(db: Session, message: str) -> tuple[str, list[dict]]:
     """Answer a general question without persisting anything (pre-login)."""
+    intent = intent_service.detect_intent(message)
+    if looks_like_greeting(message):
+        return (
+            "سلام، وقتتون بخیر. من دستیار خدمات اداری هستم و درباره فرم‌ها، "
+            "مرخصی، ماموریت و پیگیری درخواست‌ها راهنمایی می‌کنم.",
+            [],
+        )
+    if is_out_of_scope(message, intent):
+        return (
+            "این موضوع خارج از حوزه خدمات اداری منه. درباره فرم‌ها، مقررات "
+            "مرخصی و ماموریت یا پیگیری درخواست‌ها بپرسید.",
+            [],
+        )
+
     try:
         context, citations, chunks = knowledge_service.search_context(db, message)
     except Exception as exc:
@@ -173,10 +226,17 @@ def answer_anonymous(db: Session, message: str) -> tuple[str, list[dict]]:
 
     content = _answer_with_llm(ANONYMOUS_PROMPT.format(context=context or "—"), message)
     if content:
-        return content, citations
+        references = {int(number) for number in re.findall(r"\[(\d+)\]", content)}
+        return content, [
+            citation
+            for index, citation in enumerate(citations, start=1)
+            if index in references
+        ]
 
     if chunks:
         excerpt = chunks[0].content[:500]
+        citations = citations[:1]
+        citations = citations[:1]
         return (
             f"{excerpt}\n\nبرای ثبت درخواست یا مشاهده فرم‌ها، لطفاً وارد حساب کاربری خود شوید.",
             citations,

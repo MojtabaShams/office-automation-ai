@@ -1,14 +1,13 @@
-"""Applicant-facing process execution.
+"""Role-aware process execution.
 
 The admin panel defines a process once; this module turns the published snapshot into
 the payload the client stepper renders and handles the final submission:
 
 * :func:`stepper_payload` - stages, guidance, responsible units and the exact forms
   (including sections, repeaters, files and payment fields) linked to every stage.
-* :func:`submit_application` - validates every applicant-stage form, creates the
+* :func:`submit_application` - validates the opening stage's forms, creates the
   ``process_cases`` row, one ``submissions`` row per submitted form (so Admin → Requests
-  lists the request with its process and step), and advances the case to the first
-  staff stage.
+  lists the request with its process and step), and approves only the submitted stage.
 
 Only soft-deleted rows and unpublished definitions are invisible here; the row itself is
 always kept.
@@ -30,10 +29,6 @@ from app.repositories import form_repo, submission_repo
 from app.services import form_service, intent_service, process_service, submission_service
 
 logger = logging.getLogger(__name__)
-
-#: Applicant-stage forms are the only ones the stepper can submit.
-_MAX_APPLICANT_HOPS = 20
-
 
 def _as_list(value: Any) -> list:
     return value if isinstance(value, list) else []
@@ -102,13 +97,14 @@ def stepper_payload(
     *,
     case: ProcessCase | None = None,
     prefill: dict | None = None,
+    user: User | None = None,
 ) -> dict:
     """The whole process as the client stepper needs it."""
     row = process_service.get_definition(db, process_id)
-    if not row.published_json:
+    definition = _as_dict(case.snapshot) if case is not None else _as_dict(row.published_json)
+    if not definition:
         raise Conflict("این پروسه هنوز منتشر نشده است.")
 
-    definition = _as_dict(row.published_json)
     forms = {form.id: form for form in form_repo.list_forms(db, active_only=False)}
     steps: list[dict] = []
     #: Only the first contiguous run of applicant stages is filled in one wizard; a
@@ -140,6 +136,8 @@ def stepper_payload(
                 "slaDays": stage.get("slaDays") if isinstance(stage.get("slaDays"), int) else 0,
                 "isApplicantStage": is_applicant,
                 "collectsInput": collects_input,
+                "assignee": _as_dict(stage.get("assignee")),
+                "assigneeRoleId": _text(_as_dict(stage.get("assignee")).get("accessLevelId")),
                 "forms": step_forms,
             }
         )
@@ -148,16 +146,17 @@ def stepper_payload(
         select(ProcessVersion)
         .where(
             ProcessVersion.process_id == row.id,
-            ProcessVersion.version_label == row.version_label,
+            ProcessVersion.version_label
+            == (case.process_version_label if case is not None else row.version_label),
         )
         .order_by(ProcessVersion.id.desc())
         .limit(1)
     )
     guidance = _text(definition.get("applicantGuidance")) or _text(row.description)
-    return {
+    payload = {
         "process_id": row.id,
         "process_version_id": version_row.id if version_row is not None else None,
-        "version": row.version_label,
+        "version": case.process_version_label if case is not None else row.version_label,
         "title": row.title,
         "department": row.department,
         "description": _text(row.description),
@@ -166,11 +165,34 @@ def stepper_payload(
         "case": process_service.case_to_dict(case) if case is not None else None,
         "submittedToday": submission_service.submitted_today(db, case.applicant_id) if case and case.applicant_id else False,
     }
+    if user is not None:
+        from app.services import process_access_service
+
+        payload = process_access_service.filter_stepper_for_user(payload, user)
+    return payload
 
 
-def published_processes(db: Session) -> list[dict]:
+def published_processes(db: Session, user: User | None = None) -> list[dict]:
     """Active, published processes the agent may recommend."""
-    return process_service.list_definitions(db, status="active", published_only=True)
+    processes = process_service.list_definitions(db, status="active", published_only=True)
+    if user is None:
+        return processes
+    from app.services import process_access_service
+
+    visible = []
+    for process in processes:
+        row = process_service.get_definition(db, str(process["id"]))
+        snapshot = _as_dict(row.published_json)
+        if process_access_service.can_view_process(user, snapshot):
+            visible.append(process)
+    return [
+        {
+            key: process[key]
+            for key in ("id", "code", "title", "department", "description", "version", "activeCases")
+            if key in process
+        }
+        for process in visible
+    ]
 
 
 # ------------------------------------------------------------------ validation
@@ -283,15 +305,11 @@ def _case_values(cleaned: dict[str, dict]) -> dict:
 
 
 def _advance_past_applicant(db: Session, case: ProcessCase, actor_id: str) -> ProcessCase:
-    """Move the case to the first staff stage (or complete it)."""
-    hops = 0
-    while case.status == "active" and hops < _MAX_APPLICANT_HOPS:
-        snapshot = _as_dict(case.snapshot)
-        stage = process_service.stage_by_id(snapshot, case.current_stage_id)
-        if not process_service.is_applicant_stage(stage):
-            break
-        case = process_service.advance_case(db, case, actor_id, "تکمیل مدارک توسط متقاضی")
-        hops += 1
+    """Approve only the submitted applicant stage; later stages await their assignees."""
+    snapshot = _as_dict(case.snapshot)
+    stage = process_service.stage_by_id(snapshot, case.current_stage_id)
+    if process_service.is_applicant_stage(stage):
+        return process_service.advance_case(db, case, actor_id, "تکمیل مدارک توسط متقاضی")
     return case
 
 
@@ -303,15 +321,23 @@ def submit_application(
     values: dict[str, dict],
     session_id: str | None = None,
 ) -> dict:
-    """Persist the applicant's answers as a case plus one submission per form."""
+    """Persist the opening stage's answers as a case plus one submission per form."""
     row = process_service.get_definition(db, process_id)
     if not row.published_json:
         raise Conflict("این پروسه هنوز منتشر نشده است.")
 
-    payload = stepper_payload(db, process_id)
+    from app.services import process_access_service
+
+    row_stages = _as_list(_as_dict(row.published_json).get("stages"))
+    if not row_stages:
+        raise Conflict("این پروسه مرحله قابل اقدامی ندارد.")
+    process_access_service.require_process_access(user, {"stages": row_stages})
+    process_access_service.require_stage_action(user, _as_dict(row_stages[0]))
+
+    payload = stepper_payload(db, process_id, user=user)
     applicant_steps = [step for step in payload["steps"] if step["collectsInput"]]
-    if not applicant_steps:
-        raise Conflict("این پروسه مرحله‌ای برای تکمیل توسط متقاضی ندارد.")
+    if not applicant_steps or not payload.get("canSubmit"):
+        raise Conflict("این فرایند مرحله قابل ثبت برای نقش کاربری شما ندارد.")
     if submission_service.submitted_today(db, user.id):
         raise ValidationError(submission_service.DAILY_QUOTA_MESSAGE)
 
@@ -336,7 +362,10 @@ def submit_application(
     first_stage = _as_dict(_as_list(_as_dict(case.snapshot).get("stages"))[0]) if case.snapshot else {}
     # The request is handed to staff before the rows are written, so Admin → Requests
     # shows the step that is actually waiting for an employee.
-    case = _advance_past_applicant(db, case, user.id)
+    if process_service.is_applicant_stage(first_stage):
+        case = _advance_past_applicant(db, case, user.id)
+    else:
+        case = process_service.advance_case(db, case, user.id, "تکمیل مرحله آغاز فرایند")
     current_stage = (
         process_service.stage_by_id(_as_dict(case.snapshot), case.current_stage_id)
         if case.current_stage_id
@@ -414,14 +443,14 @@ def get_user_case(db: Session, case_id: str, user_id: str) -> ProcessCase:
     return case
 
 
-def case_payload(db: Session, case_id: str, user_id: str) -> dict:
+def case_payload(db: Session, case_id: str, user: User) -> dict:
     """A submitted case with its process steps and the applicant's submissions."""
-    case = get_user_case(db, case_id, user_id)
-    payload = stepper_payload(db, case.process_id, case=case)
+    case = get_user_case(db, case_id, user.id)
+    payload = stepper_payload(db, case.process_id, case=case, user=user)
     payload["submissions"] = [
         submission_service.to_dict(item, include_events=False)
         for item in submission_repo.list_submissions(
-            db, process_case_id=case.id, user_id=user_id, limit=50
+            db, process_case_id=case.id, user_id=user.id, limit=50
         )
     ]
     return payload

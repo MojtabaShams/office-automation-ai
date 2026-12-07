@@ -87,21 +87,21 @@ def test_protected_endpoint_rejects_bad_token(client) -> None:
 
 # ------------------------------------------------------------- advisory + confirmation
 @pytest.fixture(scope="session")
-def requirements_turn(client, auth) -> dict:
+def requirements_turn(client, employee_auth) -> dict:
     response = client.post(
         "/api/chat",
         json={"message": "فرم مرخصی از ۱۰ تا ۱۲ آذر می‌خواهم", "new_session": True},
-        headers=auth["headers"],
+        headers=employee_auth["headers"],
     )
     assert response.status_code == 200, response.text
     return response.json()
 
 
-def test_leave_slots_continue_across_turns_and_stream_activity(client, auth) -> None:
+def test_leave_slots_continue_across_turns_and_stream_activity(client, employee_auth) -> None:
     first_response = client.post(
         "/api/chat/stream",
         json={"message": "I want 10 days of leave", "new_session": True},
-        headers=auth["headers"],
+        headers=employee_auth["headers"],
     )
     assert first_response.status_code == 200, first_response.text
     events = [
@@ -121,24 +121,127 @@ def test_leave_slots_continue_across_turns_and_stream_activity(client, auth) -> 
     second_response = client.post(
         "/api/chat",
         json={"message": "From 10 Azar to 20 Azar", "session_id": session_id},
-        headers=auth["headers"],
+        headers=employee_auth["headers"],
     )
     assert second_response.status_code == 200, second_response.text
     second_turn = second_response.json()
     assert second_turn["action"]["action"] == "OPEN_AND_FILL_FORM"
     assert second_turn["action"]["form_id"] == "leave_request"
     fields = second_turn["action"]["fields"]
-    assert fields["applicant_name"] == auth["user"]["full_name"]
-    assert fields["employee_id"] == auth["user"]["national_id"]
+    assert fields["applicant_name"] == employee_auth["user"]["full_name"]
+    assert fields["employee_id"] == employee_auth["user"]["national_id"]
+    assert fields["start_date"].endswith("/09/10")
+    assert fields["end_date"].endswith("/09/20")
+    assert fields["duration_days"] == 11
+    prefill = second_turn["stepper"]["steps"][0]["forms"][0]["prefill"]
+    assert prefill["start_date"] == fields["start_date"]
+    assert prefill["end_date"] == fields["end_date"]
+    assert prefill["days"] == 11
+
+    first_form = second_turn["stepper"]["steps"][0]["forms"][0]
+    assert first_form["prefill"]["employee_name"] == employee_auth["user"]["full_name"]
+    assert first_form["prefill"]["start_date"] == fields["start_date"]
+    assert first_form["prefill"]["end_date"] == fields["end_date"]
+    assert first_form["prefill"]["days"] == 11
+
+
+def test_leave_request_extracts_date_range_without_from_marker(client, employee_auth) -> None:
+    response = client.post(
+        "/api/chat",
+        json={"message": "من ۱۰ تا ۲۰ آذر مرخصی می‌خواهم", "new_session": True},
+        headers=employee_auth["headers"],
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["intent"] == "leave_request"
+    fields = body["action"]["fields"]
     assert fields["start_date"].endswith("/09/10")
     assert fields["end_date"].endswith("/09/20")
     assert fields["duration_days"] == 11
 
-    first_form = second_turn["stepper"]["steps"][0]["forms"][0]
-    assert first_form["prefill"]["employee_name"] == auth["user"]["full_name"]
-    assert first_form["prefill"]["start_date"] == fields["start_date"]
-    assert first_form["prefill"]["end_date"] == fields["end_date"]
-    assert first_form["prefill"]["days"] == 11
+
+def test_leave_request_prefills_explicit_leave_type(client, employee_auth) -> None:
+    response = client.post(
+        "/api/chat",
+        json={
+            "message": "برای مرخصی استعلاجی از ۱۰ تا ۱۲ آذر درخواست می‌دهم",
+            "new_session": True,
+        },
+        headers=employee_auth["headers"],
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["action"]["fields"]["leave_type"] == "استعلاجی"
+    form = body["stepper"]["steps"][0]["forms"][0]
+    assert form["prefill"]["leave_type"] == "استعلاجی"
+    assert form["prefill"]["days"] == 3
+
+
+def test_customer_cannot_open_employee_only_leave_process(client, auth) -> None:
+    response = client.post(
+        "/api/chat",
+        json={"message": "می‌خواهم برای مرخصی درخواست بدهم", "new_session": True},
+        headers=auth["headers"],
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert "در دسترس نیست" in body["message"]
+    assert "stepper" not in body
+    assert "form" not in body
+
+
+def test_process_stepper_filters_stages_by_role(client, auth, employee_auth) -> None:
+    applicant_response = client.get(
+        "/api/processes/applicant/processes/process-construction-permit",
+        headers=auth["headers"],
+    )
+    assert applicant_response.status_code == 200, applicant_response.text
+    applicant_steps = applicant_response.json()["process"]["steps"]
+    assert applicant_steps[0]["assignee"]["kind"] == "applicant"
+    assert applicant_steps[0]["canAct"] is True
+    assert all(step["locked"] for step in applicant_steps[1:])
+    assert all(step["forms"] == [] for step in applicant_steps[1:])
+
+    employee_response = client.get(
+        "/api/processes/applicant/processes/process-construction-permit",
+        headers=employee_auth["headers"],
+    )
+    assert employee_response.status_code == 200, employee_response.text
+    employee_steps = employee_response.json()["process"]["steps"]
+    assert employee_steps
+    assert all(
+        step["assignee"].get("accessLevelId") == "role-employee"
+        for step in employee_steps
+    )
+    assert employee_response.json()["process"]["canSubmit"] is False
+
+
+def test_customer_cannot_read_employee_only_process(client, auth) -> None:
+    response = client.get(
+        "/api/processes/applicant/processes/process-leave",
+        headers=auth["headers"],
+    )
+
+    assert response.status_code == 404
+
+
+def test_employee_can_submit_the_employee_intake_stage(client, employee_auth) -> None:
+    response = client.post(
+        "/api/processes/applicant/submit",
+        json={
+            "processId": "process-leave",
+            "values": {"leave_request": LEAVE_VALUES},
+        },
+        headers=employee_auth["headers"],
+    )
+
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["case"]["currentStageTitle"] == "بررسی مدیر"
+    assert result["trackingCode"]
 
 
 def test_advice_turn_does_not_reveal_the_form(requirements_turn: dict) -> None:
@@ -149,11 +252,11 @@ def test_advice_turn_does_not_reveal_the_form(requirements_turn: dict) -> None:
 
 
 @pytest.fixture(scope="session")
-def presented_form(client, auth, requirements_turn) -> dict:
+def presented_form(client, employee_auth, requirements_turn) -> dict:
     client.post(
         "/api/chat",
         json={"message": "سلام", "session_id": requirements_turn["session_id"]},
-        headers=auth["headers"],
+        headers=employee_auth["headers"],
     )
     return requirements_turn
 
@@ -217,18 +320,19 @@ def test_user_can_list_and_track_submissions(client, auth, submission) -> None:
 
 
 # -------------------------------------------------------------------------- history
-def test_session_history_is_persisted(client, auth, requirements_turn, presented_form) -> None:
+def test_session_history_is_persisted(client, employee_auth, requirements_turn, presented_form) -> None:
     session_id = requirements_turn["session_id"]
 
-    listing = client.get("/api/chat/sessions", headers=auth["headers"])
+    listing = client.get("/api/chat/sessions", headers=employee_auth["headers"])
     assert listing.status_code == 200
     assert any(item["id"] == session_id for item in listing.json()["sessions"])
 
-    detail = client.get(f"/api/chat/sessions/{session_id}", headers=auth["headers"])
+    detail = client.get(f"/api/chat/sessions/{session_id}", headers=employee_auth["headers"])
     assert detail.status_code == 200
     messages = detail.json()["messages"]
     assert [message["role"] for message in messages][:4] == ["user", "assistant", "user", "assistant"]
     assert messages[1]["process_id"] == "process-leave"
+    assert messages[1]["stepper"]["process_id"] == "process-leave"
 
 
 # ---------------------------------------------------------------- registry + security

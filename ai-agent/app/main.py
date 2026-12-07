@@ -44,9 +44,10 @@ async def lifespan(app: FastAPI):
 
             summary = bootstrap_on_startup()
             logger.info(
-                "Bootstrap finished (roles=%s, forms=%s, knowledge_chunks=%s, admin=%s, errors=%s)",
+                "Bootstrap finished (roles=%s, forms=%s, processes=%s, knowledge_chunks=%s, admin=%s, errors=%s)",
                 summary.get("roles"),
                 (summary.get("forms") or {}).get("updated"),
+                summary.get("processes"),
                 (summary.get("knowledge") or {}).get("chunks"),
                 summary.get("admin"),
                 summary.get("errors") or "none",

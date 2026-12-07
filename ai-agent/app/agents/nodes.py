@@ -15,9 +15,12 @@ from app.services import (
     consultation_service,
     form_service,
     knowledge_service,
+    process_access_service,
     process_flow_service,
+    process_service,
     submission_service,
 )
+from app.models.user import User
 
 from . import activity, guidance
 from .confirmation import CONFIRM, DECLINE, UNCLEAR, detect_confirmation, looks_like_greeting
@@ -25,6 +28,7 @@ from .ensemble import describe as describe_ensemble, run_ensemble
 from .agentscope_team import answer_with_agentscope_team
 from .llm import get_llm
 from .prompts import CONFIRMATION_CLASSIFIER_PROMPT, SYSTEM_PROMPT
+from .scope import is_administrative_query, is_out_of_scope
 from .state import AgentState
 from .tools import TOOL_MAP, TOOLS, set_context
 
@@ -53,14 +57,10 @@ _KNOWLEDGE_KEYWORDS = (
     "شرایط",
     "چطور",
     "چگونه",
-    "راهنما",
     "چیست",
     "؟",
     "?",
 )
-_ERROR_REPLY = "ارتباط با سرویس هوش مصنوعی برقرار نشد. لطفاً چند لحظه بعد دوباره تلاش کنید."
-
-
 def _config_db(config: RunnableConfig) -> Session | None:
     configurable = (config or {}).get("configurable") or {}
     return configurable.get("db")
@@ -98,6 +98,18 @@ def _process_title(db: Session, process_id: str | None) -> str:
     return process_id
 
 
+def _prefill_from_sentinel(output: str, prefix: str) -> dict | None:
+    parts = output.split(":", 2)
+    if len(parts) < 3 or not parts[2].startswith("PREFILL:"):
+        return None
+    try:
+        prefill = json.loads(parts[2][len("PREFILL:"):])
+    except json.JSONDecodeError:
+        logger.warning("Invalid prefill payload in %s sentinel", prefix)
+        return None
+    return prefill if isinstance(prefill, dict) else None
+
+
 # --------------------------------------------------------------------------- routing
 def intent_router(state: AgentState, config: RunnableConfig) -> dict:
     db = _config_db(config)
@@ -106,15 +118,6 @@ def intent_router(state: AgentState, config: RunnableConfig) -> dict:
     pending = state.get("pending_form_id")
     pending_process = state.get("pending_process_id")
     stage = state.get("guidance_stage")
-
-    decision = detect_confirmation(text) if pending else UNCLEAR
-    mentioned = form_service.find_form_id(db, text) if db is not None else None
-    switched = bool(mentioned and pending and mentioned != pending)
-
-    if pending and decision == CONFIRM and not switched:
-        return {"intent": "confirm"}
-    if pending and decision == DECLINE and not switched:
-        return {"intent": "decline"}
 
     if _TRACKING_RE.search(text) or "پیگیری" in lowered or "وضعیت درخواست" in lowered:
         return {"intent": "track"}
@@ -137,18 +140,31 @@ def intent_router(state: AgentState, config: RunnableConfig) -> dict:
         if wants_next and any(keyword in lowered for keyword in wants_next):
             return {"intent": "process_continue"}
 
-    # An explicit form request always keeps the legacy per-form flow.
-    explicit_form = "فرم" in lowered
-    process_id = None
-    if db is not None and not explicit_form:
-        process_id = guidance.match_process(db, text)
+    if is_out_of_scope(text):
+        return {"intent": "out_of_scope"}
+
+    knowledge_question = any(keyword in lowered for keyword in _KNOWLEDGE_KEYWORDS)
+    form_action = any(
+        marker in lowered
+        for marker in ("ثبت", "درخواست بدم", "درخواست ثبت", "بگیرم", "باز کن", "پر کنم")
+    )
+    if knowledge_question and not form_action:
+        return {"intent": "knowledge"}
+
+    user = db.get(User, state.get("user_id")) if db is not None and state.get("user_id") else None
+    process_id = guidance.match_process(db, text, user) if db is not None else None
     if process_id:
+        row = process_service.get_definition(db, process_id)
+        if user is None or not process_access_service.can_view_process(
+            user, row.published_json or {}
+        ):
+            return {"intent": "process_unavailable"}
+        if "ماموریت" in lowered:
+            return {"intent": "mission_request", "pending_process_id": process_id}
         return {"intent": "process_request", "pending_process_id": process_id}
 
-    if mentioned or any(keyword in lowered for keyword in _FORM_KEYWORDS):
-        return {"intent": "form_request", "pending_form_id": mentioned or pending}
-    if any(keyword in lowered for keyword in _KNOWLEDGE_KEYWORDS):
-        return {"intent": "knowledge"}
+    if any(keyword in lowered for keyword in _FORM_KEYWORDS):
+        return {"intent": "process_unavailable"}
     return {"intent": "general"}
 
 
@@ -163,11 +179,24 @@ def retrieve(state: AgentState, config: RunnableConfig) -> dict:
         return {"context": "", "citations": []}
 
     message = _last_human_content(state.get("messages", []))
-    if state.get("intent") in {"greeting", "track", "process_continue", "process_stop"}:
-        # Greetings, tracking and guidance confirmations never benefit from a
-        # knowledge round-trip.
+    if state.get("intent") == "process_unavailable":
+        return {"context": "", "citations": []}
+    intent = state.get("intent")
+    if intent in {
+        "greeting",
+        "out_of_scope",
+        "track",
+        "process_continue",
+        "process_stop",
+        "process_request",
+        "form_request",
+        "mission_request",
+    }:
+        # Workflow turns use database state instead of knowledge retrieval.
         return {"context": "", "citations": []}
     if len(message.strip()) < 3:
+        return {"context": "", "citations": []}
+    if intent == "general" and not is_administrative_query(message):
         return {"context": "", "citations": []}
 
     pending_title = _form_title(db, state.get("pending_form_id"))
@@ -201,18 +230,41 @@ def advisor(state: AgentState, config: RunnableConfig) -> dict:
                 "stepper_payload": guided.get("stepper"),
             }
 
+    if state.get("intent") == "process_unavailable":
+        return {
+            "messages": [
+                AIMessage(
+                    content="فرایند منطبق با درخواست شما برای نقش کاربری‌تان در دسترس نیست."
+                )
+            ],
+            "pending_form_id": None,
+            "pending_process_id": None,
+            "guidance_stage": None,
+        }
+
     messages = list(state.get("messages", []))
-    pending = state.get("pending_form_id")
-    pending_title = _form_title(db, pending)
+    pending = None
+    pending_title = "—"
+
+    if state.get("intent") in {"greeting", "out_of_scope"}:
+        activity.record("model_fallback")
+        return {
+            "messages": [AIMessage(content=_fallback_reply(state, db))],
+            "pending_form_id": pending,
+            "citations": [],
+        }
 
     system_prompt = SYSTEM_PROMPT.format(
         context=state.get("context") or "—",
         field_guidelines=state.get("field_guidelines") or "—",
-        forms_summary=form_service.get_form_summary_text(db) if db is not None else "—",
-        processes_summary=consultation_service.list_text(db) if db is not None else "—",
+        forms_summary="فقط از فرایندهای منتشرشده استفاده کن؛ فرم‌ها فقط داخل مرحله‌های فرایند نمایش داده می‌شوند.",
+        processes_summary=consultation_service.list_text(
+            db,
+            db.get(User, state.get("user_id")) if db is not None and state.get("user_id") else None,
+        ) if db is not None else "—",
         summary=state.get("summary") or "—",
-        pending_form=pending_title,
-        asked_for_confirmation="بله" if pending else "خیر",
+        pending_form="—",
+        asked_for_confirmation="خیر",
         pending_process=_process_title(db, state.get("pending_process_id")),
         guidance_stage=state.get("guidance_stage") or "—",
     )
@@ -243,11 +295,22 @@ def advisor(state: AgentState, config: RunnableConfig) -> dict:
                 },
             )
         logger.warning("Every ensemble member failed; falling back. %s", trace)
+        activity.record("model_fallback")
+        reply = _fallback_reply(state, db)
+        return {
+            "messages": [AIMessage(content=reply)],
+            "pending_form_id": pending,
+            "citations": _citations_in_reply(reply, state.get("citations") or []),
+        }
 
     if llm is None:
         activity.record("model_fallback")
         reply = _fallback_reply(state, db)
-        return {"messages": [AIMessage(content=reply)], "pending_form_id": pending}
+        return {
+            "messages": [AIMessage(content=reply)],
+            "pending_form_id": pending,
+            "citations": _citations_in_reply(reply, state.get("citations") or []),
+        }
 
     try:
         response = llm.bind_tools(list(TOOL_MAP.values())).invoke(
@@ -255,7 +318,13 @@ def advisor(state: AgentState, config: RunnableConfig) -> dict:
         )
     except Exception as exc:
         logger.exception("Advisor LLM call failed: %s", exc)
-        return {"messages": [AIMessage(content=_ERROR_REPLY)], "pending_form_id": pending}
+        activity.record("model_fallback")
+        reply = _fallback_reply(state, db)
+        return {
+            "messages": [AIMessage(content=reply)],
+            "pending_form_id": pending,
+            "citations": _citations_in_reply(reply, state.get("citations") or []),
+        }
 
     return _finalize_advisor(response, state, db, pending, messages)
 
@@ -286,15 +355,13 @@ def _finalize_advisor(
         # An action-only answer must never reach the panel as an empty bubble.
         content = _fallback_reply(state, db)
         response = AIMessage(content=content, tool_calls=tool_calls)
-    if not tool_calls:
-        if not pending and state.get("intent") == "form_request" and db is not None:
-            pending = form_service.find_form_id(db, _last_human_content(messages))
-        # Deterministically guarantee a confirmation question when a form is pending.
-        if pending and "؟" not in content and "?" not in content:
-            content = f"{content.strip()}\n\nآیا فرم «{_form_title(db, pending)}» را برایتان باز کنم؟"
-            response = AIMessage(content=content, tool_calls=tool_calls)
-
-    return {"messages": [response], "pending_form_id": pending, **(extra or {})}
+    citations = _citations_in_reply(content, state.get("citations") or [])
+    return {
+        "messages": [response],
+        "pending_form_id": pending,
+        "citations": citations,
+        **(extra or {}),
+    }
 
 
 def route_after_advisor(state: AgentState) -> str:
@@ -319,8 +386,8 @@ def tool_executor(state: AgentState, config: RunnableConfig) -> dict:
     set_context(db=db, user_id=state.get("user_id"), confirmed=bool(state.get("confirmed")))
     tool_messages: list[ToolMessage] = []
     form_payload = state.get("form_payload")
-    process_payload = state.get("process_payload")
     stepper_process_id = state.get("stepper_process_id")
+    stepper_prefill = state.get("stepper_prefill")
     pending = state.get("pending_form_id")
 
     for call in tool_calls:
@@ -329,54 +396,20 @@ def tool_executor(state: AgentState, config: RunnableConfig) -> dict:
         call_id = call.get("id")
         tool = TOOL_MAP.get(name)
 
-        failed = False
         if tool is None:
             output = f"ابزار ناشناخته: {name}"
-            failed = True
         else:
             try:
                 output = str(tool.invoke(args))
             except Exception as exc:
                 logger.warning("Tool %s failed: %s", name, exc)
                 output = f"خطا در اجرای ابزار: {exc}"
-                failed = True
 
-        if name == "get_form_requirements" and args.get("form_id"):
-            pending = str(args["form_id"])
-        if name == "get_process_consultation_summary" and args.get("process_id") and not failed:
-            # The consultant summary prepares the confirmation; the applicant stage form is
-            # what the panel renders after the user explicitly confirms.
-            process_id = str(args["process_id"])
-            resolved = consultation_service.process_payload(db, process_id)
-            if resolved is not None:
-                process_payload = resolved
-                form = resolved.get("form") or {}
-                pending = form.get("form_id") or pending
-        if output.startswith("FORM_READY:"):
-            parts = output.split(":", 2)
-            form_id = parts[1]
-            form = form_service.get_form(db, form_id)
-            if form:
-                if len(parts) > 2 and parts[2].startswith("PREFILL:"):
-                    try:
-                        prefill = json.loads(parts[2][len("PREFILL:"):])
-                    except Exception:
-                        prefill = None
-                    if isinstance(prefill, dict):
-                        form = dict(form)
-                        form["prefill"] = prefill
-                form_payload = form
-                pending = None
-        if output.startswith("PROCESS_READY:"):
-            process_id = output.split(":", 1)[1]
-            resolved = consultation_service.process_payload(db, process_id)
-            if resolved and resolved.get("form"):
-                process_payload = resolved
-                form_payload = resolved["form"]
-                pending = None
         if output.startswith("PROCESS_STARTED:"):
             # Structured action: the client opens the multi-step wizard for this process.
-            stepper_process_id = output.split(":", 1)[1]
+            parts = output.split(":", 2)
+            stepper_process_id = parts[1]
+            stepper_prefill = _prefill_from_sentinel(output, "PROCESS_STARTED")
             pending = None
 
         tool_messages.append(ToolMessage(content=output, tool_call_id=call_id))
@@ -384,8 +417,9 @@ def tool_executor(state: AgentState, config: RunnableConfig) -> dict:
     return {
         "messages": tool_messages,
         "form_payload": form_payload,
-        "process_payload": process_payload,
+        "process_payload": None,
         "stepper_process_id": stepper_process_id,
+        "stepper_prefill": stepper_prefill,
         "pending_form_id": pending,
         "tool_iterations": state.get("tool_iterations", 0) + 1,
     }
@@ -456,7 +490,7 @@ def form_presenter(state: AgentState, config: RunnableConfig) -> dict:
 
     if state.get("declined"):
         return {
-            "reply": "خیلی خب، فرمی باز نمی‌کنم. هر وقت خواستید بگویید تا کمکتان کنم.",
+            "reply": "خیلی خب، فرایند را باز نمی‌کنم. هر وقت خواستید بگویید تا کمکتان کنم.",
             "pending_form_id": None,
             "pending_process_id": None,
             "guidance_stage": None,
@@ -466,39 +500,28 @@ def form_presenter(state: AgentState, config: RunnableConfig) -> dict:
         }
 
     if state.get("confirmed"):
-        if db is None or not pending:
-            return {"reply": "فرمی برای نمایش پیدا نشد. لطفاً بگویید کدام فرم را می‌خواهید.", "pending_form_id": None}
-        activity.record("prepare")
-        form = form_service.get_form(db, pending)
-        if form is None:
-            return {"reply": "این فرم در دسترس نیست یا غیرفعال شده است.", "pending_form_id": None}
         return {
-            "reply": (
-                f"«{form['title']}» را برایتان باز کردم. پس از تکمیل فیلدها، دکمه "
-                f"«{form['submit_label']}» را بزنید."
-            ),
-            "form_payload": form,
+            "reply": "فرم مستقل باز نمی‌شود؛ لطفاً نام فرایند مربوط را مشخص کنید.",
             "pending_form_id": None,
         }
 
     if state.get("form_payload"):
-        form = state["form_payload"]
-        process = state.get("process_payload") or {}
-        stages = process.get("stages") or []
-        if stages:
-            plan = "؛ ".join(f"{item['index']}. {item['title']}" for item in stages)
-            reply = (
-                f"«{form['title']}» را برایتان باز کردم. مسیر پرونده: {plan}. "
-                f"پس از تکمیل فیلدها، دکمه «{form['submit_label']}» را بزنید."
-            )
-        else:
-            reply = f"«{form['title']}» را برایتان باز کردم. لطفاً فیلدها را تکمیل کنید."
-        return {"reply": reply, "pending_form_id": None}
+        return {
+            "reply": "فرم مستقل باز نمی‌شود؛ لطفاً نام فرایند مربوط را مشخص کنید.",
+            "form_payload": None,
+            "pending_form_id": None,
+        }
 
     stepper = state.get("stepper_payload")
     if stepper is None and state.get("stepper_process_id") and db is not None:
         try:
-            stepper = process_flow_service.stepper_payload(db, str(state["stepper_process_id"]))
+            user = db.get(User, state.get("user_id")) if state.get("user_id") else None
+            stepper = process_flow_service.stepper_payload(
+                db,
+                str(state["stepper_process_id"]),
+                prefill=state.get("stepper_prefill"),
+                user=user,
+            )
         except Exception as exc:
             logger.warning("Stepper payload failed: %s", exc)
             stepper = None
@@ -525,12 +548,23 @@ def _fallback_reply(state: AgentState, db: Session | None) -> str:
     """Deterministic answer when no LLM is configured (or the LLM call failed)."""
     intent = state.get("intent")
     pending = state.get("pending_form_id")
+    human = _last_human_content(state.get("messages", []))
+
+    if intent == "greeting":
+        return (
+            "سلام، وقتتون بخیر. من دستیار خدمات اداری هستم و درباره فرم‌ها، "
+            "مرخصی، ماموریت و پیگیری درخواست‌ها راهنمایی می‌کنم."
+        )
+    if intent == "out_of_scope" or is_out_of_scope(human, intent):
+        return (
+            "این موضوع خارج از حوزه خدمات اداری منه. درباره فرم‌ها، مقررات "
+            "مرخصی و ماموریت یا پیگیری درخواست‌ها بپرسید."
+        )
 
     if intent == "track" and db is not None and state.get("user_id"):
         return submission_service.summary_for_user(db, state["user_id"])
 
     # A file-only turn: acknowledge the upload instead of guessing an answer.
-    human = _last_human_content(state.get("messages", []))
     if "[فایل‌های پیوست]" in human:
         question = human.split("[فایل‌های پیوست]", 1)[0].strip()
         if not question:
@@ -539,22 +573,24 @@ def _fallback_reply(state: AgentState, db: Session | None) -> str:
                 "یا برای ثبت درخواست استفاده کنم."
             )
 
-    if pending and db is not None:
-        requirements = form_service.get_requirements_text(db, pending)
-        if requirements:
-            question = f"آیا فرم «{_form_title(db, pending)}» را برایتان باز کنم؟"
-            return f"{requirements}\n\n{question}"
-
     context = (state.get("context") or "").strip()
-    if context:
-        excerpt = context[:700].rsplit("\n", 1)[0]
-        return (
-            f"{excerpt}\n\nاگر فرم مشخصی می‌خواهید نامش را بگویید تا مدارک و مراحلش را توضیح دهم."
-        )
+    if context and intent == "knowledge":
+        excerpt = context.split("\n\n---", 1)[0].strip()
+        if len(excerpt) > 560:
+            excerpt = excerpt[:557].rsplit(" ", 1)[0] + "..."
+        return excerpt
 
-    if db is not None:
-        forms = form_service.list_forms(db)
-        if forms:
-            titles = "، ".join(form["title"] for form in forms[:5])
-            return f"می‌توانم درباره این فرم‌ها راهنمایی کنم: {titles}. کدام را می‌خواهید؟"
-    return "در حال حاضر امکان پاسخ‌دهی هوشمند نیست. لطفاً بعداً تلاش کنید یا با کارشناس تماس بگیرید."
+    if intent == "knowledge":
+        return "اطلاعات مرتبطی در پایگاه دانش پیدا نکردم؛ برای پاسخ دقیق‌تر با کارشناس واحد مربوطه تماس بگیرید."
+
+    return "می‌توانم درباره خدمات و فرایندهای اداری راهنمایی کنم؛ نام فرم یا موضوع درخواستتان را بفرمایید."
+
+
+def _citations_in_reply(reply: str, citations: list[dict]) -> list[dict]:
+    """Keep only source references explicitly used in the answer."""
+    referenced = {int(number) for number in re.findall(r"\[(\d+)\]", reply)}
+    return [
+        citation
+        for index, citation in enumerate(citations, start=1)
+        if index in referenced
+    ]

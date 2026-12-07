@@ -466,14 +466,21 @@ def list_published(db: Session) -> list[dict]:
             "version": row.version_label,
             "description": row.description or "",
             "publishedAt": row.published_at.isoformat() if row.published_at else None,
+            "stages": (row.published_json or {}).get("stages") or [],
         }
         for row in rows
     ]
 
 
-def list_text(db: Session) -> str:
+def list_text(db: Session, user=None) -> str:
     """Catalogue injected into the system prompt; details come from tool calls."""
     processes = list_published(db)
+    if user is not None:
+        from app.services import process_access_service
+
+        processes = [
+            item for item in processes if process_access_service.can_view_process(user, item)
+        ]
     if not processes:
         return "هیچ پروسه منتشرشده‌ای ثبت نشده است."
     return "\n".join(

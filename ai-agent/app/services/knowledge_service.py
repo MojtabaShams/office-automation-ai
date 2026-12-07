@@ -11,11 +11,47 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.knowledge import RetrievedChunk, chunk_text, embed_texts, format_context, hybrid_search
+from app.knowledge.embeddings import tokenize
 from app.repositories import knowledge_repo
 
 logger = logging.getLogger(__name__)
 
 _EMBED_BATCH = 32
+_GENERIC_KNOWLEDGE_TERMS = {
+    "قانون",
+    "مقررات",
+    "آیین",
+    "نامه",
+    "مدارک",
+    "مراحل",
+    "شرایط",
+    "چطور",
+    "چگونه",
+    "چیست",
+    "راهنما",
+    "راهنمایی",
+    "لازم",
+    "مورد",
+}
+_DISTINCTIVE_ADMIN_TERMS = {
+    "مرخصی",
+    "ماموریت",
+    "پروانه",
+    "ساختمان",
+    "شکایت",
+    "بازنشستگی",
+}
+
+
+def _chunk_matches_query(query: str, chunk: RetrievedChunk) -> bool:
+    query_tokens = set(tokenize(query)) - _GENERIC_KNOWLEDGE_TERMS
+    if not query_tokens:
+        return False
+    chunk_tokens = set(tokenize(f"{chunk.title} {chunk.content}"))
+    overlap = query_tokens & chunk_tokens
+    if overlap & _DISTINCTIVE_ADMIN_TERMS:
+        return True
+    return len(overlap) >= 2 and len(overlap) / len(query_tokens) >= 0.25
 
 
 def _document_title(path: Path, text: str) -> str:
@@ -103,7 +139,7 @@ def search(db: Session, query: str, k: int | None = None) -> list[RetrievedChunk
 
 
 def search_context(db: Session, query: str) -> tuple[str, list[dict], list[RetrievedChunk]]:
-    chunks = search(db, query)
+    chunks = [chunk for chunk in search(db, query) if _chunk_matches_query(query, chunk)]
     return format_context(chunks), [chunk.as_citation() for chunk in chunks], chunks
 
 

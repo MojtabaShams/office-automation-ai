@@ -1,7 +1,7 @@
 """Startup seeding.
 
 The service desk must be useful right after ``docker compose up``: the default roles are
-seeded, form definitions are imported from ``forms/*.json``, the knowledge folder is chunked
+seeded, form definitions and core processes are published, the knowledge folder is chunked
 and embedded, and the bootstrap admin account is created. Every step is idempotent and
 failure-tolerant so that a missing optional dependency (e.g. an embedding provider) never
 blocks startup.
@@ -19,7 +19,14 @@ logger = logging.getLogger(__name__)
 
 
 def run_bootstrap(db: Session) -> dict:
-    summary: dict = {"roles": None, "forms": None, "knowledge": None, "admin": None, "errors": []}
+    summary: dict = {
+        "roles": None,
+        "forms": None,
+        "processes": None,
+        "knowledge": None,
+        "admin": None,
+        "errors": [],
+    }
 
     try:
         roles = role_service.ensure_default_roles(db)
@@ -36,6 +43,16 @@ def run_bootstrap(db: Session) -> dict:
     except Exception as exc:  # a broken form file must not stop the API
         summary["errors"].append(f"forms: {exc}")
         logger.exception("Form synchronisation failed")
+
+    try:
+        from scripts.seed_core_processes import seed_core_processes
+
+        seed_core_processes(db)
+        summary["processes"] = ["process-leave", "process-construction-permit"]
+        logger.info("Core processes seeded: %s", summary["processes"])
+    except Exception as exc:
+        summary["errors"].append(f"processes: {exc}")
+        logger.exception("Core process seeding failed")
 
     try:
         summary["knowledge"] = knowledge_service.sync_knowledge(db)

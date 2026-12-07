@@ -5,32 +5,22 @@ The graph node is a ``wrap_tool_call`` chain so a deployment can intercept a sin
 per call and nothing more:
 
 1. the tool runs, and any failure becomes a tool message rather than an exception;
-2. sentinel outputs (``FORM_READY:``, ``PROCESS_READY:``, ``PROCESS_STARTED:``) are
-   resolved into the structured payloads the chat panel renders;
-3. the pending form/process bookkeeping is updated so the *next* turn knows what the
-   applicant is being asked about.
+2. only ``PROCESS_STARTED:`` is resolved into a structured process-stepper payload;
+3. standalone form sentinels are ignored.
 """
 
 from __future__ import annotations
 
-import json
 import logging
 from collections.abc import Callable, Sequence
 
 from langchain_core.messages import ToolMessage
 from langchain_core.runnables import RunnableConfig
 
-from app.services import consultation_service, form_service
-
 from ..backends import session_for
 from .base import AgentMiddleware, StateUpdates, ToolOutcome, build_tool_chain
 
 logger = logging.getLogger(__name__)
-
-#: Tools whose name alone is enough to know what the applicant is being asked about.
-FORM_REQUIREMENTS_TOOL = "get_form_requirements"
-PROCESS_SUMMARY_TOOL = "get_process_consultation_summary"
-
 
 class ToolMiddleware(AgentMiddleware):
     """Executes the pending tool calls of the newest assistant message."""
@@ -56,60 +46,24 @@ class ToolMiddleware(AgentMiddleware):
             return {"tool_iterations": iterations}
 
         tool_messages: list[ToolMessage] = []
-        form_payload = state.get("form_payload")
-        process_payload = state.get("process_payload")
         stepper_process_id = state.get("stepper_process_id")
-        pending = state.get("pending_form_id")
 
         for call in tool_calls:
-            name = call.get("name")
-            args = call.get("args") or {}
             outcome = self._execute(state, call, config)
             output = outcome.output
 
-            if name == FORM_REQUIREMENTS_TOOL and args.get("form_id"):
-                pending = str(args["form_id"])
-            if name == PROCESS_SUMMARY_TOOL and args.get("process_id") and not outcome.failed:
-                # The consultant summary prepares the confirmation; the applicant stage
-                # form is what the panel renders after the user explicitly confirms.
-                resolved = consultation_service.process_payload(db, str(args["process_id"]))
-                if resolved is not None:
-                    process_payload = resolved
-                    pending = (resolved.get("form") or {}).get("form_id") or pending
-            if output.startswith("FORM_READY:"):
-                parts = output.split(":", 2)  # FORM_READY, form_id, optional PREFILL:...
-                fid = parts[1]
-                form = form_service.get_form(db, fid)
-                if form:
-                    if len(parts) > 2 and parts[2].startswith("PREFILL:"):
-                        try:
-                            prefill = json.loads(parts[2][len("PREFILL:"):])
-                        except Exception:
-                            prefill = None
-                        if isinstance(prefill, dict):
-                            form = dict(form)
-                            form["prefill"] = prefill
-                    form_payload = form
-                    pending = None
-            if output.startswith("PROCESS_READY:"):
-                resolved = consultation_service.process_payload(db, output.split(":", 1)[1])
-                if resolved and resolved.get("form"):
-                    process_payload = resolved
-                    form_payload = resolved["form"]
-                    pending = None
             if output.startswith("PROCESS_STARTED:"):
                 # Structured action: the client opens the multi-step wizard for this process.
-                stepper_process_id = output.split(":", 1)[1]
-                pending = None
+                stepper_process_id = output.split(":", 2)[1]
 
             tool_messages.append(ToolMessage(content=output, tool_call_id=call.get("id")))
 
         return {
             "messages": tool_messages,
-            "form_payload": form_payload,
-            "process_payload": process_payload,
+            "form_payload": None,
+            "process_payload": None,
             "stepper_process_id": stepper_process_id,
-            "pending_form_id": pending,
+            "pending_form_id": None,
             "tool_iterations": iterations,
         }
 

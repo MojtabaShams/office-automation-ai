@@ -356,3 +356,78 @@ def test_advisor_marks_deterministic_fallback_when_no_provider_is_available(
         "label": "مدل زبانی در دسترس نبود؛ پاسخ جایگزین ارائه شد.",
     } in activity.collected()
     activity.reset()
+
+
+def test_greeting_fallback_is_human_and_does_not_list_forms(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(nodes, "get_llm", lambda: None)
+    monkeypatch.setattr(nodes.settings, "GAPGPT_API_KEY", "")
+    state = {
+        "messages": [HumanMessage(content="سلام")],
+        "intent": "greeting",
+        "pending_form_id": None,
+    }
+
+    result = nodes.advisor(state, {"configurable": {"db": None}})
+
+    reply = result["messages"][0].content
+    assert reply.startswith("سلام، وقتتون بخیر.")
+    assert "فرم‌ها" in reply
+    assert "کدام را می‌خواهید" not in reply
+
+
+def test_out_of_scope_fallback_does_not_use_knowledge_or_citations(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(nodes, "get_llm", lambda: None)
+    monkeypatch.setattr(nodes.settings, "GAPGPT_API_KEY", "")
+    state = {
+        "messages": [HumanMessage(content="ساعت چنده")],
+        "intent": "general",
+        "pending_form_id": None,
+        "context": "[1] (مقررات مرخصی)\nمتن نامرتبط",
+        "citations": [{"title": "مقررات مرخصی", "source": "leave.md"}],
+    }
+    state.update(nodes.intent_router(state, {"configurable": {"db": None}}))
+    assert state["intent"] == "out_of_scope"
+
+    retrieved = nodes.retrieve(state, {"configurable": {"db": None}})
+    result = nodes.advisor(state, {"configurable": {"db": None}})
+
+    assert retrieved["context"] == ""
+    assert "خارج از حوزه خدمات اداری" in result["messages"][0].content
+    assert result["citations"] == []
+
+
+def test_leave_knowledge_fallback_uses_only_retrieved_relevant_context(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(nodes, "get_llm", lambda: None)
+    monkeypatch.setattr(nodes.settings, "GAPGPT_API_KEY", "")
+    state = {
+        "messages": [HumanMessage(content="قانون مرخصی چیست؟")],
+        "intent": "knowledge",
+        "pending_form_id": None,
+        "context": "[1] (مقررات مرخصی)\nمرخصی استحقاقی بر اساس مقررات سازمانی محاسبه می‌شود.",
+        "citations": [{"title": "مقررات مرخصی", "source": "leave.md"}],
+    }
+
+    result = nodes.advisor(state, {"configurable": {"db": None}})
+
+    assert "مرخصی استحقاقی" in result["messages"][0].content
+    assert result["messages"][0].content.startswith("[1]")
+
+
+def test_router_distinguishes_leave_knowledge_and_mission_intent() -> None:
+    knowledge = nodes.intent_router(
+        {"messages": [HumanMessage(content="قانون مرخصی چیست؟")]},
+        {"configurable": {"db": None}},
+    )
+    mission = nodes.intent_router(
+        {"messages": [HumanMessage(content="ماموریت")]},
+        {"configurable": {"db": None}},
+    )
+
+    assert knowledge["intent"] == "knowledge"
+    assert mission["intent"] == "process_unavailable"

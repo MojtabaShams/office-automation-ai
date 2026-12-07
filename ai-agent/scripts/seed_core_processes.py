@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import copy
+
 from sqlalchemy import delete
+from sqlalchemy.orm import Session
 
 from app.core.database import SessionLocal
 from app.models.process import ProcessCase, ProcessDefinitionRow
@@ -21,7 +24,7 @@ def _leave_process() -> dict:
                 "id": "leave-applicant",
                 "title": "ثبت درخواست مرخصی",
                 "guidance": "اطلاعات درخواست مرخصی را کامل کنید.",
-                "assignee": {"kind": "applicant"},
+                "assignee": {"kind": "role", "accessLevelId": "role-employee"},
                 "slaDays": 1,
                 "formIds": ["leave_request"],
                 "formVersions": {"leave_request": "1.0"},
@@ -90,18 +93,41 @@ def _construction_process() -> dict:
     }
 
 
-def main() -> None:
-    db = SessionLocal()
-    try:
-        form_service.sync_forms_from_disk(db)
+def seed_core_processes(db: Session, *, reset: bool = False) -> None:
+    if reset:
         db.execute(delete(ProcessCase))
         db.execute(delete(ProcessDefinitionRow))
         db.flush()
 
-        forms = {form["form_id"]: form for form in form_service.list_forms(db, active_only=False)}
-        for payload in (_leave_process(), _construction_process()):
-            row = process_service.upsert_definition(db, payload, None)
-            process_service.publish_definition(db, row.id, payload, None, forms)
+    forms = {form["form_id"]: form for form in form_service.list_forms(db, active_only=False)}
+    for default in (_leave_process(), _construction_process()):
+        row = db.get(ProcessDefinitionRow, default["id"])
+        if row is None:
+            row = process_service.upsert_definition(db, default, None)
+            process_service.publish_definition(db, row.id, default, None, forms)
+            continue
+
+        published = copy.deepcopy(row.published_json or row.draft_json or default)
+        stages = published.get("stages") or []
+        if not stages:
+            published = default
+            stages = published["stages"]
+        if default["id"] == "process-leave":
+            assignee = stages[0].get("assignee") or {}
+            if assignee != {"kind": "role", "accessLevelId": "role-employee"}:
+                stages[0]["assignee"] = {"kind": "role", "accessLevelId": "role-employee"}
+                row = process_service.upsert_definition(db, published, None)
+                process_service.publish_definition(db, row.id, published, None, forms)
+        elif not row.published_json:
+            row = process_service.upsert_definition(db, published, None)
+            process_service.publish_definition(db, row.id, published, None, forms)
+
+
+def main() -> None:
+    db = SessionLocal()
+    try:
+        form_service.sync_forms_from_disk(db)
+        seed_core_processes(db, reset=True)
         db.commit()
         print("Seeded processes: درخواست مرخصی, پروانه ساختمانی")
     finally:

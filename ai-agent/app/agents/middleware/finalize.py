@@ -16,9 +16,9 @@ from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableConfig
 from sqlalchemy.orm import Session
 
-from app.services import form_service, submission_service
+from app.services import submission_service
 
-from ..backends import DbBackend, session_for
+from ..backends import session_for
 from ._utils import last_human_content
 
 
@@ -48,29 +48,18 @@ def finalize_advisor(
     extra: dict | None = None,
 ) -> dict:
     """Guarantee a non-empty, action-consistent answer for one model response."""
-    backend = DbBackend(db)
     content = response.content if isinstance(response.content, str) else str(response.content)
     tool_calls = list(getattr(response, "tool_calls", None) or [])
     if not content.strip():
         # An action-only answer must never reach the panel as an empty bubble.
         content = fallback_reply(state, db)
         response = AIMessage(content=content, tool_calls=tool_calls)
-    if not tool_calls:
-        if not pending and state.get("intent") == "form_request" and db is not None:
-            pending = form_service.find_form_id(db, last_human_content(messages))
-        # Deterministically guarantee a confirmation question when a form is pending.
-        if pending and "؟" not in content and "?" not in content:
-            content = f"{content.strip()}\n\nآیا فرم «{backend.form_title(pending)}» را برایتان باز کنم؟"
-            response = AIMessage(content=content, tool_calls=tool_calls)
-
-    return {"messages": [response], "pending_form_id": pending, **(extra or {})}
+    return {"messages": [response], "pending_form_id": None, **(extra or {})}
 
 
 def fallback_reply(state: dict, db: Session | None) -> str:
     """Deterministic answer when no LLM is configured (or the LLM call failed)."""
-    backend = DbBackend(db)
     intent = state.get("intent")
-    pending = state.get("pending_form_id")
 
     if intent == "track" and db is not None and state.get("user_id"):
         return submission_service.summary_for_user(db, state["user_id"])
@@ -85,25 +74,14 @@ def fallback_reply(state: dict, db: Session | None) -> str:
                 "یا برای ثبت درخواست استفاده کنم."
             )
 
-    if pending and db is not None:
-        requirements = form_service.get_requirements_text(db, pending)
-        if requirements:
-            question = f"آیا فرم «{backend.form_title(pending)}» را برایتان باز کنم؟"
-            return f"{requirements}\n\n{question}"
-
     context = (state.get("context") or "").strip()
     if context:
         excerpt = context[:700].rsplit("\n", 1)[0]
         return (
-            f"{excerpt}\n\nاگر فرم مشخصی می‌خواهید نامش را بگویید تا مدارک و مراحلش را توضیح دهم."
+            f"{excerpt}\n\nاگر خدمتی می‌خواهید، نام فرایند مربوط را بگویید تا مراحلش را توضیح دهم."
         )
 
-    if db is not None:
-        forms = form_service.list_forms(db)
-        if forms:
-            titles = "، ".join(form["title"] for form in forms[:5])
-            return f"می‌توانم درباره این فرم‌ها راهنمایی کنم: {titles}. کدام را می‌خواهید؟"
-    return "در حال حاضر امکان پاسخ‌دهی هوشمند نیست. لطفاً بعداً تلاش کنید یا با کارشناس تماس بگیرید."
+    return "در حال حاضر امکان پاسخ‌دهی هوشمند نیست. نام فرایند موردنظرتان را بفرمایید یا با کارشناس تماس بگیرید."
 
 
 __all__ = ["fallback_reply", "finalize_advisor", "finalize_model_response"]

@@ -139,6 +139,10 @@ export type ProcessStep = {
   isApplicantStage: boolean;
   /** True when the wizard collects this step; later staff/reopened steps are read-only. */
   collectsInput: boolean;
+  visible?: boolean;
+  canAct?: boolean;
+  locked?: boolean;
+  assignee?: Record<string, unknown>;
   forms: ProcessForm[];
 };
 
@@ -152,6 +156,7 @@ export type ProcessStepperPayload = {
   description?: string;
   guidance?: string;
   steps: ProcessStep[];
+  canSubmit?: boolean;
   submittedToday?: boolean;
 };
 
@@ -217,6 +222,7 @@ export type ChatHistoryMessage = {
   content: string;
   form_id?: string | null;
   process_id?: string | null;
+  stepper?: ProcessStepperPayload | null;
   attachments?: AgentAttachment[] | null;
   activity?: AgentActivity[] | null;
   citations?: Citation[] | null;

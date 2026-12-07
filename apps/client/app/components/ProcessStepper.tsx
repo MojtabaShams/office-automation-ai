@@ -818,6 +818,11 @@ export default function ProcessStepper({
                   شما امروز یک درخواست ثبت کرده‌اید؛ هر کاربر در هر روز فقط یک درخواست می‌تواند ثبت کند.
                 </p>
               ) : null}
+              {payload.canSubmit === false ? (
+                <p className={`rounded-lg border px-2 py-1.5 text-[0.68rem] ${border} ${muted}`}>
+                  این مرحله از طریق ثبت درخواست جدید قابل ارسال نیست؛ از پرونده‌های ارجاع‌شده برای اقدام استفاده کنید.
+                </p>
+              ) : null}
               {submitError ? (
                 <p className="rounded-lg border border-rose-500/25 bg-rose-500/10 px-2 py-1.5 text-[0.68rem] text-rose-600">{submitError}</p>
               ) : null}
@@ -842,7 +847,7 @@ export default function ProcessStepper({
                   <button
                     type="button"
                     onClick={() => void submit()}
-                    disabled={busy || payload.submittedToday === true}
+                    disabled={busy || payload.submittedToday === true || payload.canSubmit === false}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-[#15554f] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#246b61] disabled:opacity-60"
                   >
                     {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}

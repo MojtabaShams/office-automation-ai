@@ -12,7 +12,17 @@ import json
 from langchain_core.tools import tool
 from sqlalchemy.orm import Session
 
-from app.services import consultation_service, form_service, knowledge_service, process_flow_service, submission_service
+from app.core.exceptions import Conflict, NotFound
+from app.models.user import User
+from app.services import (
+    consultation_service,
+    form_service,
+    knowledge_service,
+    process_access_service,
+    process_flow_service,
+    process_service,
+    submission_service,
+)
 
 from . import activity, guidance, web_search
 
@@ -31,6 +41,20 @@ def _require_db() -> Session | None:
     return _current_db.get()
 
 
+def _process_access_error(db: Session, process_id: str) -> str | None:
+    user_id = _current_user_id.get()
+    user = db.get(User, user_id) if user_id else None
+    try:
+        row = process_service.get_definition(db, process_id)
+    except NotFound:
+        return f"فرایند «{process_id}» پیدا نشد."
+    if user is None or not process_access_service.can_view_process(
+        user, row.published_json or {}
+    ):
+        return "این فرایند برای نقش کاربری شما در دسترس نیست."
+    return None
+
+
 @tool
 def search_knowledge(query: str) -> str:
     """جستجو در پایگاه دانش اداری برای یافتن قوانین، مقررات، مدارک و مراحل انجام کار."""
@@ -42,32 +66,6 @@ def search_knowledge(query: str) -> str:
     if not chunks:
         return "در پایگاه دانش مطلبی پیدا نشد."
     return context
-
-
-@tool
-def list_available_forms() -> str:
-    """فهرست فرم‌های فعال سامانه به همراه شناسه و دسته‌بندی."""
-    db = _require_db()
-    if db is None:
-        return "پایگاه داده در دسترس نیست."
-    activity.record("db_forms")
-    forms = form_service.list_forms(db)
-    if not forms:
-        return "هیچ فرم فعالی وجود ندارد."
-    return "\n".join(f"- {form['form_id']} | {form['title']}" for form in forms)
-
-
-@tool
-def get_form_requirements(form_id: str) -> str:
-    """دریافت مدارک، مراحل و فیلدهای الزامی یک فرم بر اساس شناسه آن."""
-    db = _require_db()
-    if db is None:
-        return "پایگاه داده در دسترس نیست."
-    activity.record("db_forms")
-    requirements = form_service.get_requirements_text(db, form_id)
-    if requirements is None:
-        return f"فرمی با شناسه «{form_id}» پیدا نشد. از list_available_forms استفاده کن."
-    return requirements
 
 
 @tool
@@ -124,31 +122,20 @@ def get_my_submissions() -> str:
 
 @tool
 def show_form(form_id: str, prefill: dict | None = None) -> str:
-    """نمایش فرم به کاربر. فقط و فقط پس از تأیید صریح کاربر در پیام آخر قابل استفاده است."""
-    if not _confirmed.get():
-        return (
-            "CONFIRMATION_REQUIRED: تأیید صریح کاربر ثبت نشده است. "
-            "ابتدا مدارک و فیلدها را توضیح بده و از کاربر بپرس آیا فرم باز شود."
-        )
-    db = _require_db()
-    if db is None:
-        return "پایگاه داده در دسترس نیست."
-    form = form_service.get_form(db, form_id)
-    if form is None:
-        return f"فرمی با شناسه «{form_id}» وجود ندارد."
-    if isinstance(prefill, dict) and prefill:
-        return f"FORM_READY:{form_id}:PREFILL:{json.dumps(prefill, ensure_ascii=False)}"
-    return f"FORM_READY:{form_id}"
+    """Deprecated: forms may only be opened inside a process stepper."""
+    return "فرم مستقل باز نمی‌شود؛ لطفاً نام فرایند مربوط را مشخص کنید."
 
 
 @tool
 def list_published_processes() -> str:
-    """فهرست پروسه‌های منتشرشده سازمان به همراه شناسه، واحد و نسخه."""
+    """فهرست فرایندهای منتشرشده‌ای که نقش کاربر اجازه مشاهده آن‌ها را می‌دهد."""
     db = _require_db()
     if db is None:
         return "پایگاه داده در دسترس نیست."
     activity.record("db_processes")
-    return consultation_service.list_text(db)
+    user_id = _current_user_id.get()
+    user = db.get(User, user_id) if user_id else None
+    return consultation_service.list_text(db, user)
 
 
 @tool
@@ -157,7 +144,12 @@ def get_process_steps(process_id: str) -> str:
     db = _require_db()
     if db is None:
         return "پایگاه داده در دسترس نیست."
-    text = guidance.steps_text(db, process_id)
+    denied = _process_access_error(db, process_id)
+    if denied:
+        return denied
+    user_id = _current_user_id.get()
+    user = db.get(User, user_id) if user_id else None
+    text = guidance.steps_text(db, process_id, user)
     if text is None:
         return (
             f"خدمتی با شناسه «{process_id}» منتشر نشده است. "
@@ -172,7 +164,12 @@ def get_process_forms(process_id: str) -> str:
     db = _require_db()
     if db is None:
         return "پایگاه داده در دسترس نیست."
-    text = guidance.forms_text(db, process_id)
+    denied = _process_access_error(db, process_id)
+    if denied:
+        return denied
+    user_id = _current_user_id.get()
+    user = db.get(User, user_id) if user_id else None
+    text = guidance.forms_text(db, process_id, user)
     if text is None:
         return f"خدمتی با شناسه «{process_id}» منتشر نشده است."
     return text
@@ -196,39 +193,41 @@ def get_process_consultation_summary(process_id: str) -> str:
     db = _require_db()
     if db is None:
         return "پایگاه داده در دسترس نیست."
-    text = consultation_service.summary_text_for(db, process_id)
-    if text is None:
-        return (
-            f"پروسه‌ای با شناسه «{process_id}» منتشر نشده است. "
-            "از list_published_processes برای دیدن شناسه‌های معتبر استفاده کن."
-        )
-    return text
+    denied = _process_access_error(db, process_id)
+    if denied:
+        return denied
+    user_id = _current_user_id.get()
+    user = db.get(User, user_id) if user_id else None
+    row = process_service.get_definition(db, process_id)
+    if user is None or not row.published_json:
+        return f"پروسه‌ای با شناسه «{process_id}» منتشر نشده است."
+    stepper = process_flow_service.stepper_payload(db, process_id, user=user)
+    summary = consultation_service.consultation_summary(db, row)
+    summary = process_access_service.filter_consultation_summary(
+        summary, stepper, user
+    )
+    return summary.get("summaryText") or "خلاصه‌ای برای این فرایند ثبت نشده است."
 
 
 @tool
-def show_process(process_id: str) -> str:
-    """نمایش مراحل و فرم شروع یک پروسه. فقط و فقط پس از تأیید صریح کاربر در پیام آخر."""
+def show_process(process_id: str, prefill: dict | None = None) -> str:
+    """بازکردن فرایند داخل استپر پس از تأیید؛ فرم مستقل باز نکن."""
     if not _confirmed.get():
         return (
             "CONFIRMATION_REQUIRED: تأیید صریح کاربر ثبت نشده است. "
-            "ابتدا خلاصه مدارک، هزینه و مراحل را بگو و بپرس آیا فرم باز شود."
+            "ابتدا خلاصه مدارک، هزینه و مراحل را بگو و بپرس آیا فرایند باز شود."
         )
     db = _require_db()
     if db is None:
         return "پایگاه داده در دسترس نیست."
-    payload = consultation_service.process_payload(db, process_id)
-    if payload is None:
-        return f"پروسه «{process_id}» یافت نشد یا هنوز منتشر نشده است."
-    if not payload.get("form"):
-        return "این پروسه در مرحله متقاضی فرم قابل ارائه‌ای ندارد."
-    return f"PROCESS_READY:{process_id}"
+    return start_process.invoke({"process_id": process_id, "prefill": prefill})
 
 
 @tool
-def start_process(process_id: str) -> str:
+def start_process(process_id: str, prefill: dict | None = None) -> str:
     """باز کردن خدمت برای تکمیل فرم‌ها در پنل مرحله‌به‌مرحله.
 
-    فقط و فقط پس از تأیید صریح کاربر در پیام آخر قابل استفاده است.
+    پس از تأیید، prefill را با مقادیر صریح گفتگو و شناسه فیلدها پر کن.
     """
     if not _confirmed.get():
         return (
@@ -238,16 +237,25 @@ def start_process(process_id: str) -> str:
     db = _require_db()
     if db is None:
         return "پایگاه داده در دسترس نیست."
+    denied = _process_access_error(db, process_id)
+    if denied:
+        return denied
+    user_id = _current_user_id.get()
+    user = db.get(User, user_id) if user_id else None
+    if user is None:
+        return "برای بازکردن فرایند ابتدا وارد حساب کاربری شوید."
     try:
-        payload = process_flow_service.stepper_payload(db, process_id)
-    except Exception:
-        return f"خدمت «{process_id}» یافت نشد یا هنوز منتشر نشده است."
+        payload = process_flow_service.stepper_payload(db, process_id, user=user)
+    except (Conflict, NotFound) as exc:
+        return str(exc)
     activity.record("stepper")
     has_forms = any(
         step.get("collectsInput") and step.get("forms") for step in payload.get("steps") or []
     )
     if not has_forms:
         return "این خدمت فرمی برای تکمیل توسط متقاضی ندارد."
+    if isinstance(prefill, dict) and prefill:
+        return f"PROCESS_STARTED:{process_id}:PREFILL:{json.dumps(prefill, ensure_ascii=False)}"
     return f"PROCESS_STARTED:{process_id}"
 
 
@@ -266,9 +274,6 @@ def track_request(tracking_code: str) -> str:
 
 TOOLS = [
     search_knowledge,
-    list_available_forms,
-    get_form_requirements,
-    get_field_guidelines,
     list_published_processes,
     get_process_consultation_summary,
     get_process_steps,
@@ -276,7 +281,6 @@ TOOLS = [
     search_web,
     get_my_submissions,
     track_request,
-    show_form,
     show_process,
     start_process,
 ]

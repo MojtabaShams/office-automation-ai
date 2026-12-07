@@ -68,3 +68,36 @@ def auth(client, account) -> dict:
         "token": payload["token"],
         "user": payload["user"],
     }
+
+
+@pytest.fixture(scope="session")
+def employee_auth(client) -> dict:
+    """Create an isolated employee account for employee-only process tests."""
+    from app.core.database import SessionLocal
+    from app.models.role import Role
+    from app.models.user import User
+
+    unique = uuid.uuid4().hex[:8]
+    seed = int(unique, 16) % 1_000_000_000
+    account = {
+        "full_name": "کارشناس آزمون",
+        "national_id": _valid_national_id(seed),
+        "mobile": f"09{random.SystemRandom().randint(0, 999_999_999):09d}",
+        "password": "Test@12345",
+        "password_confirm": "Test@12345",
+    }
+    response = client.post("/api/auth/register", json=account)
+    assert response.status_code == 200, response.text
+    payload = response.json()
+
+    with SessionLocal() as db:
+        user = db.get(User, payload["user"]["id"])
+        role = db.query(Role).filter(Role.code == "employee").one()
+        user.role_id = role.id
+        db.commit()
+
+    return {
+        "headers": {"Authorization": f"Bearer {payload['token']}"},
+        "token": payload["token"],
+        "user": payload["user"],
+    }

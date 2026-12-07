@@ -28,6 +28,7 @@ class AgentState(TypedDict, total=False):
     process_payload: dict | None
     stepper_payload: dict | None
     stepper_process_id: str | None
+    stepper_prefill: dict | None
     reply: str
     tool_iterations: int
     #: Which committee member produced the final prose (set by the ensemble).

@@ -27,7 +27,7 @@ import {
   type ProcessStepperPayload,
   clearSession,
   getChatSession,
-  getForm,
+  getApplicantProcess,
   getStoredUser,
   getSubmissions,
   getToken,
@@ -151,6 +151,7 @@ function InlineAgentForm({
   isDarkMode,
   busy,
   error,
+  onClose,
   onSubmit,
   onLink,
 }: {
@@ -158,6 +159,7 @@ function InlineAgentForm({
   isDarkMode: boolean;
   busy: boolean;
   error: string;
+  onClose: () => void;
   onSubmit: (values: Record<string, string>) => void;
   onLink: (action: string) => void;
 }) {
@@ -248,7 +250,18 @@ function InlineAgentForm({
         onSubmit(values);
       }}
     >
-      <p className="text-xs font-bold">{form.title}</p>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-bold">{form.title}</p>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="بستن فرم"
+          title="بستن فرم"
+          className={`rounded-lg p-1 transition-colors hover:bg-black/5 ${muted}`}
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
 
       {form.fields.map((f) => {
         // A date picker is a button, so it must not be nested inside a <label>.
@@ -534,20 +547,14 @@ function ChatPanelInner() {
             activity: m.activity ?? undefined,
           }));
 
-        const lastFormId = [...data.messages]
+        const latestFormMessage = [...data.messages]
           .reverse()
-          .find((m) => m.form_id)?.form_id;
-        if (lastFormId) {
-          try {
-            const formData = await getForm(lastFormId);
-            const target = [...restored]
-              .reverse()
-              .find((m) => m.role === "assistant");
-            if (target && formData.form) target.form = formData.form;
-            if (formData.form) setSideForm(formData.form);
-          } catch {
-            /* فرم حذف یا غیرفعال شده است */
-          }
+          .find((m) => m.stepper || m.process_id);
+        if (latestFormMessage?.stepper) {
+          setStepper(latestFormMessage.stepper);
+        } else if (latestFormMessage?.process_id) {
+          const processData = await getApplicantProcess(latestFormMessage.process_id);
+          setStepper(processData.process);
         }
         if (cancelled) return;
         setSessionId(data.session_id);
@@ -666,6 +673,13 @@ function ChatPanelInner() {
       if (data.session_id) setSessionId(data.session_id);
 
       if (data.status === "auth_required" && data.form) {
+        if (!["login", "register"].includes(data.form.form_id)) {
+          append({
+            role: "assistant",
+            text: "فرم مستقل باز نمی‌شود؛ لطفاً نام فرایند مربوط را مشخص کنید.",
+          });
+          return;
+        }
         const isAuthFormIntent =
           data.intent === "auth_login" || data.intent === "auth_register";
         if (!intent && !isAuthFormIntent && message.trim()) {
@@ -689,9 +703,14 @@ function ChatPanelInner() {
           text: data.message,
           activity: data.activity,
         });
-        if (data.form) {
+        if (data.form && ["login", "register"].includes(data.form.form_id)) {
           setSideForm(data.form);
           setStepper(null);
+        } else if (data.form) {
+          append({
+            role: "assistant",
+            text: "فرم مستقل باز نمی‌شود؛ لطفاً نام فرایند مربوط را مشخص کنید.",
+          });
         }
         // The agent only sends this after the applicant confirmed the process.
         if (data.stepper) {
@@ -782,7 +801,10 @@ function ChatPanelInner() {
     try {
       if (form.form_id === "login") {
         const data = await postLogin(values.mobile ?? "", values.password ?? "");
-        clearFormOnMessage(form.form_id, data.message);
+        clearFormOnMessage(
+          form.form_id,
+          `خوش آمدید ${data.user.full_name} عزیز، گفتگو را از همین‌جا ادامه می‌دهیم.`,
+        );
         const pending = pendingAfterAuth;
         setPendingAfterAuth(null);
         applySession(data);
@@ -1247,6 +1269,10 @@ function ChatPanelInner() {
                 isDarkMode={isDarkMode}
                 busy={busy}
                 error={formError}
+                onClose={() => {
+                  setSideForm(null);
+                  setFormError("");
+                }}
                 onSubmit={(values) => handleFormSubmit(sideForm, values)}
                 onLink={handleFormLink}
               />

@@ -13,12 +13,17 @@ from fastapi import APIRouter, Body, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.core.dependencies import db_session, require_permission, require_user
-from app.core.exceptions import NotFound
+from app.core.exceptions import NotFound, PermissionDenied
 from app.models.user import User
 from app.repositories import form_repo
 from app.schemas.common import ok
 from app.schemas.processes import ApplicantSubmitRequest, ProcessActionRequest, ProcessCaseStartRequest
-from app.services import consultation_service, process_flow_service, process_service
+from app.services import (
+    consultation_service,
+    process_access_service,
+    process_flow_service,
+    process_service,
+)
 
 router = APIRouter(prefix="/api/processes", tags=["processes"])
 
@@ -59,10 +64,17 @@ def _forms_map(db: Session) -> dict[str, dict]:
 def list_cases(
     status: str | None = Query(default=None),
     process_id: str | None = Query(default=None, alias="processId"),
-    _: User = Depends(require_permission("processes", "view")),
+    user: User = Depends(require_permission("processes", "view")),
     db: Session = Depends(db_session),
 ) -> dict:
     cases = process_service.list_cases(db, status=status, process_id=process_id)
+    cases = [
+        case
+        for case in cases
+        if process_access_service.can_view_case(
+            user, process_service.get_case(db, case["id"])
+        )
+    ]
     return ok("فهرست پرونده‌های پروسه", cases=cases, count=len(cases))
 
 
@@ -73,6 +85,13 @@ def start_case(
     db: Session = Depends(db_session),
 ) -> dict:
     row = process_service.get_definition(db, req.process_id)
+    process_access_service.require_process_access(
+        user, row.published_json or {}
+    )
+    stages = (row.published_json or {}).get("stages") or []
+    if not stages:
+        raise NotFound("این فرایند مرحله قابل اقدامی ندارد.")
+    process_access_service.require_stage_action(user, stages[0])
     case = process_service.start_case(
         db,
         row,
@@ -87,9 +106,11 @@ def start_case(
 
 @router.post("/cases/scan-due")
 def scan_due_cases(
-    _: User = Depends(require_permission("processes", "update")),
+    user: User = Depends(require_permission("processes", "update")),
     db: Session = Depends(db_session),
 ) -> dict:
+    if not process_access_service.is_admin(user):
+        raise PermissionDenied("مهلت‌سنجی سراسری فقط برای مدیر سامانه مجاز است.")
     expired = process_service.scan_due_cases(db)
     db.commit()
     return ok(
@@ -102,10 +123,11 @@ def scan_due_cases(
 @router.get("/cases/{case_id}")
 def get_case(
     case_id: str,
-    _: User = Depends(require_permission("processes", "view")),
+    user: User = Depends(require_permission("processes", "view")),
     db: Session = Depends(db_session),
 ) -> dict:
     case = process_service.get_case(db, case_id)
+    process_access_service.require_case_access(user, case)
     return ok("جزئیات پرونده", case=process_service.case_to_dict(case))
 
 
@@ -117,6 +139,7 @@ def advance_case(
     db: Session = Depends(db_session),
 ) -> dict:
     case = process_service.get_case(db, case_id)
+    process_access_service.require_case_access(user, case, action=True)
     if req.values:
         case.values = {**case.values, **req.values}
     case = process_service.advance_case(db, case, user.id, req.note)
@@ -132,6 +155,7 @@ def reject_case(
     db: Session = Depends(db_session),
 ) -> dict:
     case = process_service.get_case(db, case_id)
+    process_access_service.require_case_access(user, case, action=True)
     case = process_service.reject_case(db, case, user.id, req.note, final=req.final)
     db.commit()
     return ok("تصمیم رد ثبت شد.", case=process_service.case_to_dict(case))
@@ -145,6 +169,7 @@ def escalate_case(
     db: Session = Depends(db_session),
 ) -> dict:
     case = process_service.get_case(db, case_id)
+    process_access_service.require_case_access(user, case, action=True)
     case = process_service.escalate_case(db, case, user.id, req.note)
     db.commit()
     return ok("پرونده ارجاع داده شد.", case=process_service.case_to_dict(case))
@@ -157,6 +182,7 @@ def expire_case(
     db: Session = Depends(db_session),
 ) -> dict:
     case = process_service.get_case(db, case_id)
+    process_access_service.require_case_access(user, case, action=True)
     case = process_service.expire_case(db, case)
     db.commit()
     message = (
@@ -170,22 +196,22 @@ def expire_case(
 # ----------------------------------------------------------- applicant routes
 @router.get("/applicant/processes")
 def applicant_processes(
-    _: User = Depends(require_user),
+    user: User = Depends(require_user),
     db: Session = Depends(db_session),
 ) -> dict:
     """Published processes the applicant can start (stepper entry point)."""
-    processes = process_flow_service.published_processes(db)
+    processes = process_flow_service.published_processes(db, user)
     return ok("پروسه‌های قابل استفاده", processes=processes, count=len(processes))
 
 
 @router.get("/applicant/processes/{process_id}")
 def applicant_process(
     process_id: str,
-    _: User = Depends(require_user),
+    user: User = Depends(require_user),
     db: Session = Depends(db_session),
 ) -> dict:
     """Stepper payload: stages, guidance, responsible units and the linked forms."""
-    payload = process_flow_service.stepper_payload(db, process_id)
+    payload = process_flow_service.stepper_payload(db, process_id, user=user)
     return ok("فرم‌های پروسه", process=payload)
 
 
@@ -212,7 +238,9 @@ def applicant_case(
     user: User = Depends(require_user),
     db: Session = Depends(db_session),
 ) -> dict:
-    payload = process_flow_service.case_payload(db, case_id, user.id)
+    payload = process_flow_service.case_payload(db, case_id, user)
+    case = process_service.get_case(db, case_id)
+    process_access_service.require_case_access(user, case)
     return ok("جزئیات درخواست", process=payload)
 
 
@@ -220,21 +248,42 @@ def applicant_case(
 @router.get("")
 def list_processes(
     status: str | None = Query(default=None),
-    _: User = Depends(require_permission("processes", "view")),
+    user: User = Depends(require_permission("processes", "view")),
     db: Session = Depends(db_session),
 ) -> dict:
     processes = process_service.list_definitions(db, status=status)
+    if not process_access_service.is_admin(user):
+        filtered = []
+        for process in processes:
+            row = process_service.get_definition(db, process["id"])
+            snapshot = row.published_json
+            if not snapshot or not process_access_service.can_view_process(user, snapshot):
+                continue
+            filtered.append(
+                process_access_service.filter_process_definition(
+                    {**process, "stages": snapshot.get("stages") or []}, user
+                )
+            )
+        processes = filtered
     return ok("فهرست پروسه‌ها", processes=processes, count=len(processes))
 
 
 @router.get("/{process_id}")
 def get_process(
     process_id: str,
-    _: User = Depends(require_permission("processes", "view")),
+    user: User = Depends(require_permission("processes", "view")),
     db: Session = Depends(db_session),
 ) -> dict:
     row = process_service.get_definition(db, process_id)
-    return ok("تعریف پروسه", process=process_service.definition_to_dict(row))
+    definition = process_service.definition_to_dict(row)
+    if not process_access_service.is_admin(user):
+        snapshot = row.published_json
+        if not snapshot:
+            raise NotFound("این فرایند برای نقش کاربری شما در دسترس نیست.")
+        definition = process_access_service.filter_process_definition(
+            {**definition, "stages": snapshot.get("stages") or []}, user
+        )
+    return ok("تعریف پروسه", process=definition)
 
 
 @router.delete("/{process_id}")
@@ -252,7 +301,7 @@ def delete_process(
 @router.get("/{process_id}/consultation-summary")
 def get_consultation_summary(
     process_id: str,
-    _: User = Depends(require_permission("processes", "view")),
+    user: User = Depends(require_permission("processes", "view")),
     db: Session = Depends(db_session),
 ) -> dict:
     """خلاصه مشاوره متقاضی (L4).
@@ -262,7 +311,16 @@ def get_consultation_summary(
     اگر پروسه هنوز منتشر نشده باشد، خلاصه پیش‌نویس با ``published=false`` برمی‌گردد.
     """
     row = process_service.get_definition(db, process_id)
+    if not row.published_json and not process_access_service.is_admin(user):
+        raise NotFound("این فرایند برای نقش کاربری شما در دسترس نیست.")
+    process_access_service.require_process_access(
+        user, row.published_json or row.draft_json or {}
+    )
     summary = consultation_service.consultation_summary(db, row)
+    stepper = process_flow_service.stepper_payload(db, process_id, user=user)
+    summary = process_access_service.filter_consultation_summary(
+        summary, stepper, user
+    )
     return ok("خلاصه مشاوره پروسه", summary=summary, published=summary["published"])
 
 
@@ -328,10 +386,14 @@ def list_versions(
 @router.get("/{process_id}/snapshot")
 def get_published_snapshot(
     process_id: str,
-    _: User = Depends(require_permission("processes", "view")),
+    user: User = Depends(require_permission("processes", "view")),
     db: Session = Depends(db_session),
 ) -> dict:
     row = process_service.get_definition(db, process_id)
     if not row.published_json:
         raise NotFound("این پروسه هنوز نسخه منتشرشده ندارد.")
-    return ok("نسخه منتشرشده", snapshot=row.published_json)
+    process_access_service.require_process_access(user, row.published_json)
+    snapshot = process_access_service.filter_process_definition(
+        row.published_json, user
+    )
+    return ok("نسخه منتشرشده", snapshot=snapshot)

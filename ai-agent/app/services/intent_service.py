@@ -23,6 +23,46 @@ _LEAVE_KEYWORDS = ("leave", "مرخصی")
 _MISSION_KEYWORDS = ("mission", "ماموریت")
 _CONSTRUCTION_KEYWORDS = ("construction permit", "building permit", "پروانه", "ساختمان", "ساخت")
 _TRACK_KEYWORDS = ("tracking", "track", "پیگیری", "کد پیگیری", "وضعیت درخواست")
+_KNOWLEDGE_KEYWORDS = (
+    "قانون",
+    "مقررات",
+    "آیین نامه",
+    "آیین‌نامه",
+    "شرایط",
+    "مراحل",
+    "مدارک",
+    "چیست",
+    "چطور",
+    "چگونه",
+    "راهنما",
+    "?",
+    "؟",
+)
+_ADMIN_KNOWLEDGE_TOPICS = (
+    "مرخصی",
+    "ماموریت",
+    "پروانه",
+    "ساختمان",
+    "اداره",
+    "اداری",
+    "کارمند",
+    "سازمان",
+    "ساعت کاری",
+    "بیمه",
+    "حقوق",
+)
+_ACTION_KEYWORDS = (
+    "فرم",
+    "ثبت",
+    "درخواست",
+    "بگیرم",
+    "میخوام",
+    "می‌خوام",
+    "می خواهم",
+    "می‌خواهم",
+    "پر کنم",
+    "اقدام کنم",
+)
 
 
 def _contains_any(text: str, keywords: tuple[str, ...]) -> bool:
@@ -39,9 +79,17 @@ def detect_intent(text: str) -> str:
         return "auth_register"
     if _contains_any(text, _AUTH_LOGIN_KEYWORDS):
         return "auth_login"
+    if (
+        _contains_any(text, _ADMIN_KNOWLEDGE_TOPICS)
+        and _contains_any(text, _KNOWLEDGE_KEYWORDS)
+        and not _contains_any(text, _ACTION_KEYWORDS)
+    ):
+        return "knowledge"
     if _contains_any(text, _CONSTRUCTION_KEYWORDS):
         return "construction_permit"
-    if _contains_any(text, _LEAVE_KEYWORDS) or _contains_any(text, _MISSION_KEYWORDS):
+    if _contains_any(text, _MISSION_KEYWORDS):
+        return "mission_request"
+    if _contains_any(text, _LEAVE_KEYWORDS):
         return "leave_request"
     return "general"
 
@@ -56,8 +104,12 @@ def is_auth_intent(intent: str) -> bool:
 
 _DATE_RANGE_PATTERNS = [
     re.compile(r"from\s+(.+?)\s+to\s+(.+)", re.IGNORECASE),
+    re.compile(r"(?<!\w)(.+?)\s+(?:to|through|until)\s+(.+)", re.IGNORECASE),
+    re.compile(r"(?<!\d)(.+?)\s+(?:–|—|-)\s+(.+)"),
+    re.compile(r"(?<!\d)(\d{1,2})\s+تا\s+(.+)"),
     re.compile(r"از\s+(.+?)\s+تا\s+(.+)"),
     re.compile(r"between\s+(.+?)\s+and\s+(.+)", re.IGNORECASE),
+    re.compile(r"(?<!\d)(.+?)\s+تا\s+(.+)"),
 ]
 
 _JALALI_MONTHS = {
@@ -68,6 +120,20 @@ _JALALI_MONTHS = {
     "tir": 4, "mordad": 5, "shahrivar": 6, "mehr": 7, "aban": 8,
     "azar": 9, "dey": 10, "bahman": 11, "esfand": 12,
 }
+_GREGORIAN_MONTHS = {
+    "january": 1, "jan": 1, "february": 2, "feb": 2, "march": 3, "mar": 3,
+    "april": 4, "apr": 4, "may": 5, "june": 6, "jun": 6, "july": 7,
+    "jul": 7, "august": 8, "aug": 8, "september": 9, "sept": 9, "sep": 9,
+    "october": 10, "oct": 10, "november": 11, "nov": 11, "december": 12,
+    "dec": 12,
+}
+
+_LEAVE_TYPES = (
+    (("استعلاجی", "بیماری", "پزشکی", "sick leave", "sick", "medical leave", "medical"), "استعلاجی"),
+    (("بدون حقوق", "unpaid leave", "unpaid", "without pay"), "بدون حقوق"),
+    (("تولد", "ازدواج", "birthday", "marriage", "wedding"), "تولد/ازدواج"),
+    (("استحقاقی", "سالانه", "annual leave", "annual", "paid leave"), "استحقاقی"),
+)
 
 
 def _ascii_digits(text: str) -> str:
@@ -181,7 +247,8 @@ def _current_jalali_year() -> int:
     return _gregorian_to_jalali(now.year, now.month, now.day)[0]
 
 
-def _parse_jalali_date(value: str, default_year: int) -> tuple[tuple[int, int, int] | None, bool]:
+def _parse_date(value: str, default_year: int) -> tuple[tuple[int, int, int] | None, bool]:
+    original = value
     value = _ascii_digits(value.strip()).replace("ـ", "").replace("\u200c", " ")
     numeric = re.search(r"(?<!\d)(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?!\d)", value)
     if numeric:
@@ -195,6 +262,47 @@ def _parse_jalali_date(value: str, default_year: int) -> tuple[tuple[int, int, i
         if _jalali_to_gregorian(year, month, day) is None:
             return None, True
         return (year, month, day), True
+
+    numeric = re.search(r"(?<!\d)(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?!\d)", value)
+    if numeric:
+        first, second, year = (int(part) for part in numeric.groups())
+        if first > 12:
+            day, month = first, second
+        elif second > 12:
+            month, day = first, second
+        elif re.search(r"[۰-۹٠-٩]|[\u0600-\u06ff]", original):
+            day, month = first, second
+        else:
+            month, day = first, second
+        try:
+            gregorian = datetime(year, month, day)
+        except ValueError:
+            return None, True
+        return _gregorian_to_jalali(gregorian.year, gregorian.month, gregorian.day), True
+
+    gregorian_month_pattern = "|".join(
+        sorted((re.escape(name) for name in _GREGORIAN_MONTHS), key=len, reverse=True)
+    )
+    gregorian_textual = re.search(
+        rf"(?:(\d{{1,2}})(?:st|nd|rd|th)?\s+({gregorian_month_pattern})\.?|"
+        rf"({gregorian_month_pattern})\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?)"
+        r"(?:,?\s*(?:of\s+)?(\d{4}))?",
+        value,
+        re.IGNORECASE,
+    )
+    if gregorian_textual:
+        day = int(gregorian_textual.group(1) or gregorian_textual.group(4))
+        month_name = gregorian_textual.group(2) or gregorian_textual.group(3)
+        month = _GREGORIAN_MONTHS[month_name.lower().rstrip(".")]
+        year = int(gregorian_textual.group(5) or datetime.now().year)
+        try:
+            gregorian = datetime(year, month, day)
+        except ValueError:
+            return None, bool(gregorian_textual.group(5))
+        return (
+            _gregorian_to_jalali(gregorian.year, gregorian.month, gregorian.day),
+            bool(gregorian_textual.group(5)),
+        )
 
     month_pattern = "|".join(
         sorted((re.escape(name) for name in _JALALI_MONTHS), key=len, reverse=True)
@@ -234,11 +342,21 @@ def extract_entities(text: str) -> dict[str, Any]:
         return entities
     if _contains_any(text, _MISSION_KEYWORDS):
         entities["leave_type"] = "ماموریت"
-    elif _contains_any(text, _LEAVE_KEYWORDS):
-        entities["leave_type"] = "مرخصی"
+    else:
+        lowered = text.lower()
+        leave_type = next(
+            (
+                normalized
+                for phrases, normalized in _LEAVE_TYPES
+                if any(phrase in lowered for phrase in phrases)
+            ),
+            None,
+        )
+        if leave_type:
+            entities["leave_type"] = leave_type
     start_text, end_text = _split_range(text)
     default_year = _current_jalali_year()
-    end_date, end_has_year = _parse_jalali_date(end_text or "", default_year)
+    end_date, end_has_year = _parse_date(end_text or "", default_year)
     if start_text and end_date and re.fullmatch(r"\s*\d{1,2}\s*", _ascii_digits(start_text)):
         start_day = int(_ascii_digits(start_text).strip())
         if _jalali_to_gregorian(end_date[0], end_date[1], start_day) is not None:
@@ -247,7 +365,7 @@ def extract_entities(text: str) -> dict[str, Any]:
         else:
             start_date, start_has_year = None, False
     else:
-        start_date, start_has_year = _parse_jalali_date(start_text or "", default_year)
+        start_date, start_has_year = _parse_date(start_text or "", default_year)
     if start_date and end_date:
         if start_has_year and not end_has_year:
             end_date = (start_date[0], end_date[1], end_date[2])
@@ -265,6 +383,10 @@ def extract_entities(text: str) -> dict[str, Any]:
         entities["start_date"] = _format_jalali_date(start_date)
     if end_date:
         entities["end_date"] = _format_jalali_date(end_date)
+    if not start_text and not end_text:
+        single_date, _ = _parse_date(text, default_year)
+        if single_date:
+            entities["date"] = _format_jalali_date(single_date)
     if start_date and end_date:
         try:
             start_day = datetime.strptime(_jalali_to_gregorian(*start_date) or "", "%Y-%m-%d")
@@ -277,6 +399,21 @@ def extract_entities(text: str) -> dict[str, Any]:
     )
     if duration_match and not (start_date and end_date):
         entities["duration_days"] = int(duration_match.group(1))
+    hours_match = re.search(
+        r"(\d+(?:[.,]\d+)?)\s*(?:ساعت(?:ه)?|hours?)\b",
+        _ascii_digits(text),
+        re.IGNORECASE,
+    )
+    if hours_match:
+        hours = hours_match.group(1).replace(",", ".")
+        entities["hours"] = float(hours) if "." in hours else int(hours)
+    cost_match = re.search(
+        r"(\d[\d,]*)\s*(?:ریال|تومان|rials?|tomans?)\b",
+        _ascii_digits(text),
+        re.IGNORECASE,
+    )
+    if cost_match:
+        entities["estimated_cost"] = int(cost_match.group(1).replace(",", ""))
     code_match = re.search(r"\b(R[A-Z0-9]{4,})\b", text.upper())
     if code_match:
         entities["tracking_code"] = code_match.group(1)
@@ -356,11 +493,23 @@ def map_prefill_to_fields(fields: list, prefill: dict[str, Any]) -> dict[str, An
     for field in flat:
         if not isinstance(field, dict):
             continue
-        name = field.get("name") or field.get("id")
+        name = field.get("name") or field.get("slug") or field.get("id")
         if not name:
             continue
+        identities = {
+            str(field.get(key)).lower()
+            for key in ("name", "slug", "id")
+            if field.get(key)
+        }
+        direct = next(
+            (key for key in prefill if str(key).lower() in identities),
+            None,
+        )
+        if direct is not None:
+            result[name] = prefill[direct]
+            continue
         for canonical, aliases in _FIELD_ALIASES.items():
-            if name in aliases or name.lower() in {a.lower() for a in aliases}:
+            if identities.intersection(alias.lower() for alias in aliases):
                 if canonical in prefill and prefill[canonical] is not None:
                     result[name] = prefill[canonical]
     return result

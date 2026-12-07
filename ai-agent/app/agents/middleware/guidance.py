@@ -29,6 +29,7 @@ from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableConfig
 from sqlalchemy.orm import Session
 
+from app.models.user import User
 from app.services import process_flow_service
 
 from .. import web_search
@@ -79,7 +80,7 @@ def _title_key(title: str) -> str:
 
 
 # --------------------------------------------------------------------- matching
-def match_process(db: Session, text: str) -> str | None:
+def match_process(db: Session, text: str, user: User | None = None) -> str | None:
     """Best-effort mapping from an utterance to a published, active process id."""
     normalized = _normalize(text)
     if len(normalized) < 4:
@@ -87,7 +88,7 @@ def match_process(db: Session, text: str) -> str | None:
 
     activity.record("db_processes")
     candidates: list[tuple[int, str]] = []
-    for row in process_flow_service.published_processes(db):
+    for row in process_flow_service.published_processes(db, user):
         code = _normalize(row.get("code") or "")
         if len(code) >= 3 and code in normalized:
             return str(row["id"])
@@ -101,9 +102,9 @@ def match_process(db: Session, text: str) -> str | None:
 
 
 # ---------------------------------------------------------------------- payload
-def _payload(db: Session, process_id: str) -> dict | None:
+def _payload(db: Session, process_id: str, user: User | None = None) -> dict | None:
     try:
-        return process_flow_service.stepper_payload(db, process_id)
+        return process_flow_service.stepper_payload(db, process_id, user=user)
     except Exception as exc:  # unpublished / removed mid-conversation
         logger.info("Guidance payload unavailable for %s: %s", process_id, exc)
         return None
@@ -214,21 +215,21 @@ def _stepper_reply(payload: dict) -> str:
 
 
 # ------------------------------------------------------------------- turn steps
-def steps_text(db: Session, process_id: str) -> str | None:
+def steps_text(db: Session, process_id: str, user: User | None = None) -> str | None:
     """Step list (DB guidance) as plain text; also used as an agent tool output."""
-    payload = _payload(db, process_id)
+    payload = _payload(db, process_id, user)
     return _steps_text(payload) if payload is not None else None
 
 
-def forms_text(db: Session, process_id: str) -> str | None:
+def forms_text(db: Session, process_id: str, user: User | None = None) -> str | None:
     """Applicant forms, documents and fees as plain text; also used by an agent tool."""
-    payload = _payload(db, process_id)
+    payload = _payload(db, process_id, user)
     return _forms_text(payload) if payload is not None else None
 
 
-def start(db: Session, process_id: str) -> dict | None:
+def start(db: Session, process_id: str, user: User | None = None) -> dict | None:
     """First guidance turn: short overview plus an offer to continue."""
-    payload = _payload(db, process_id)
+    payload = _payload(db, process_id, user)
     if payload is None:
         return None
     return {
@@ -239,9 +240,9 @@ def start(db: Session, process_id: str) -> dict | None:
     }
 
 
-def show_steps(db: Session, process_id: str) -> dict | None:
+def show_steps(db: Session, process_id: str, user: User | None = None) -> dict | None:
     activity.record("db_steps")
-    payload = _payload(db, process_id)
+    payload = _payload(db, process_id, user)
     if payload is None:
         return None
     return {
@@ -252,9 +253,9 @@ def show_steps(db: Session, process_id: str) -> dict | None:
     }
 
 
-def show_forms(db: Session, process_id: str) -> dict | None:
+def show_forms(db: Session, process_id: str, user: User | None = None) -> dict | None:
     activity.record("db_forms")
-    payload = _payload(db, process_id)
+    payload = _payload(db, process_id, user)
     if payload is None:
         return None
     return {
@@ -265,10 +266,10 @@ def show_forms(db: Session, process_id: str) -> dict | None:
     }
 
 
-def open_stepper(db: Session, process_id: str) -> dict | None:
+def open_stepper(db: Session, process_id: str, user: User | None = None) -> dict | None:
     """Return the structured payload the client uses to render the wizard."""
     activity.record("stepper")
-    payload = _payload(db, process_id)
+    payload = _payload(db, process_id, user)
     if payload is None:
         return None
     return {
@@ -298,9 +299,10 @@ def turn(db: Session, state: dict) -> dict | None:
     intent = state.get("intent")
     pending = state.get("pending_process_id")
     stage = state.get("guidance_stage")
+    user = db.get(User, state.get("user_id")) if state.get("user_id") else None
 
     if intent == "process_request" and pending:
-        return start(db, pending)
+        return start(db, pending, user)
     if not pending or not stage:
         return None
     if intent == "process_stop":
@@ -309,10 +311,10 @@ def turn(db: Session, state: dict) -> dict | None:
         return None
 
     if stage == STAGE_OVERVIEW:
-        return show_steps(db, pending)
+        return show_steps(db, pending, user)
     if stage == STAGE_STEPS:
-        return show_forms(db, pending)
-    return open_stepper(db, pending)
+        return show_forms(db, pending, user)
+    return open_stepper(db, pending, user)
 
 
 class GuidanceMiddleware(AgentMiddleware):

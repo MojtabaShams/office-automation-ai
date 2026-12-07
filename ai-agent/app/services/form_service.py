@@ -422,7 +422,11 @@ def get_requirements_text(db: Session, form_id: str) -> str | None:
     lines.append("\nفیلدهای فرم:")
     for field_ in definition.fields:
         required = " (الزامی)" if field_.get("required") else ""
-        lines.append(f"  - {field_['label']} [{field_['type']}]{required}")
+        field_id = field_.get("slug") or field_.get("name") or field_.get("id")
+        lines.append(
+            f"  - {field_id or field_['label']} | {field_['label']} "
+            f"[{field_['type']}]{required}"
+        )
         guidance = field_.get("helpText") or field_.get("help_text")
         if guidance:
             lines.append(f"    راهنمای فیلد: {guidance}")
