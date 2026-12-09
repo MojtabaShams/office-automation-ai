@@ -342,7 +342,7 @@ export default function ReportBuilderWizard({
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   className={`${inputClass} mt-1.5`}
-                  placeholder="مثلاً تعداد کارمندان به‌تفکیک نقش"
+                  placeholder="مثلاً تعداد کاربران به‌تفکیک نقش"
                 />
               </label>
               <label className={`${labelClass} mt-3`}>

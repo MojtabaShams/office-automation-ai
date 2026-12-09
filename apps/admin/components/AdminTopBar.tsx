@@ -34,8 +34,8 @@ type NavItem = {
 
 const navItems: NavItem[] = [
   { href: "/", label: "صفحه اصلی", icon: Home },
-  { href: "/employees", label: "کارمندان", icon: Users, permission: ["employees", "view"] },
-  { href: "/roles", label: "نقش‌ها", icon: ShieldCheck, permission: ["roles", "view"] },
+  { href: "/users", label: "کاربران", icon: Users, permission: ["employees", "view"] },
+  { href: "/roles", label: "نقش‌ها و سازمان‌ها", icon: ShieldCheck, permission: ["roles", "view"] },
   { href: "/forms", label: "فرم‌ها", icon: FileText, permission: ["forms", "view"] },
   { href: "/processes", label: "پروسه‌ها", icon: Workflow, permission: ["processes", "view"] },
   { href: "/requests", label: "درخواست‌ها", icon: ClipboardList, permission: ["requests", "view"] },
@@ -151,7 +151,7 @@ export default function AdminTopBar() {
         </Link>
 
         <div
-          className={`hidden min-w-0 justify-self-center rounded-full border p-1 lg:block ${
+          className={`hidden min-w-0 max-w-full justify-self-center overflow-x-auto rounded-full border p-1 lg:block ${
             isDarkMode
               ? "border-white/[0.06] bg-black/20"
               : "border-[#d5dad4] bg-white"

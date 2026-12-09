@@ -48,7 +48,12 @@ def run_bootstrap(db: Session) -> dict:
         from scripts.seed_core_processes import seed_core_processes
 
         seed_core_processes(db)
-        summary["processes"] = ["process-leave", "process-construction-permit"]
+        summary["processes"] = [
+            "process-leave",
+            "process-construction-permit",
+            "process-complaint",
+            "process-suggestion-feedback",
+        ]
         logger.info("Core processes seeded: %s", summary["processes"])
     except Exception as exc:
         summary["errors"].append(f"processes: {exc}")

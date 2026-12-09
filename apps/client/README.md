@@ -14,7 +14,7 @@ pnpm dev
 bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3002](http://localhost:3002) with your browser to see the result.
 
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
@@ -34,3 +34,15 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+
+## Progressive Web App
+
+The web app manifest is defined in `app/manifest.ts`; install icons and the service
+worker are served from `public/`. The service worker caches versioned static assets
+and an offline notice, but never caches API responses or application pages. Chat and
+form submission still require a network connection.
+
+No additional environment variables are needed. To verify installation behavior,
+run `npm run build` followed by `npm run start`, then visit the client over HTTPS
+(or `localhost`) in a supported browser. Chromium browsers can show the in-app
+install prompt; on iOS, use Safari's Share menu and choose “Add to Home Screen”.

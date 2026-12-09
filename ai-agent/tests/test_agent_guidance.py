@@ -83,12 +83,8 @@ def _unique_mobile() -> str:
     return f"09{random.SystemRandom().randint(0, 999_999_999):09d}"
 
 
-def _valid_national_id(seed: int) -> str:
-    digits = [int(char) for char in f"{seed:09d}"[-9:]]
-    total = sum(digit * (10 - index) for index, digit in enumerate(digits))
-    remainder = total % 11
-    check = remainder if remainder < 2 else 11 - remainder
-    return "".join(str(digit) for digit in digits) + str(check)
+def _national_id(seed: int) -> str:
+    return f"{seed:010d}"[-10:]
 
 
 @pytest.fixture(scope="module")
@@ -114,7 +110,8 @@ def applicant(client) -> dict:
     unique = uuid.uuid4().hex[:8]
     payload = {
         "full_name": "متقاضی آزمون راهنما",
-        "national_id": _valid_national_id(int(unique, 16) % 1_000_000_000),
+        "username": f"applicant_{unique}",
+        "national_id": _national_id(int(unique, 16) % 1_000_000_000),
         "mobile": _unique_mobile(),
         "password": "Test@12345",
         "password_confirm": "Test@12345",

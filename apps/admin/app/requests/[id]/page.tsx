@@ -64,7 +64,7 @@ const CASE_STATUS_LABELS: Record<string, string> = {
 };
 
 const SUBSTATUS_LABELS: Record<string, string> = {
-  "in-review": "در حال بررسی کارمند",
+  "in-review": "در حال بررسی کارشناس",
   "awaiting-user-documents": "در انتظار مدرک از متقاضی",
   approved: "تأیید و تکمیل‌شده",
   rejected: "رد نهایی",
@@ -431,7 +431,7 @@ export default function RequestDetailsPage() {
       {caseInfo?.needsEscalation && (
         <div role="alert" className="mb-3 flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs font-semibold text-amber-700">
           <ShieldAlert className="h-4 w-4" />
-          مهلت اقدام کارمند به پایان رسیده است؛ پرونده بسته نشده و هشدار تأخیر ثبت شده است.
+          مهلت اقدام کارشناس به پایان رسیده است؛ پرونده بسته نشده و هشدار تأخیر ثبت شده است.
         </div>
       )}
 

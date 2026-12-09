@@ -3,7 +3,7 @@
 Every number here is derived from PostgreSQL: submissions and their status events,
 process cases, the user directory and chat messages. No mock series or hardcoded
 KPI values are returned, so the charts always mirror what staff actually see in
-``Requests``, ``Processes`` and ``Employees``.
+``Requests``, ``Processes`` and ``Users``.
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ PIE_COLORS = ("#15554f", "#3b82f6", "#f59e0b", "#8b5cf6", "#ef4444", "#14b8a6")
 
 QUICK_REPORT_TITLES = {
     "requests": "آمار درخواست‌ها",
-    "employees": "عملکرد کارمندان",
+    "employees": "عملکرد کاربران",
     "processes": "وضعیت پروسه‌ها",
     "messages": "پیام‌های روزانه",
 }
@@ -205,7 +205,7 @@ def summary(db: Session) -> dict:
             },
             "employees": {
                 "stat": len(active_employees),
-                "statLabel": "کارمند فعال",
+                "statLabel": "کاربر فعال",
                 "series": opened,
             },
             "processes": {
@@ -324,9 +324,9 @@ def _employees_report(db: Session) -> dict:
     per_employee = _round(len(submissions) / len(employees)) if employees else 0.0
     return {
         "kpis": [
-            _kpi("کارمندان فعال", len(employees), unit="نفر"),
+            _kpi("کاربران فعال", len(employees), unit="نفر"),
             _kpi("نقش‌های سازمانی", len(by_role), unit="نقش"),
-            _kpi("میانگین درخواست هر کارمند", per_employee, unit="درخواست"),
+            _kpi("میانگین درخواست هر کاربر", per_employee, unit="درخواست"),
             _kpi("درخواست‌های ثبت‌شده", len(submissions), unit="درخواست"),
         ],
         "series": {
@@ -602,7 +602,7 @@ def entities(db: Session) -> dict:
 
     return {
         "entities": [
-            {"id": "employees", "label": "کارمندان", "fields": _EMPLOYEE_FIELDS, "rows": employee_rows},
+            {"id": "employees", "label": "کاربران", "fields": _EMPLOYEE_FIELDS, "rows": employee_rows},
             {"id": "requests", "label": "درخواست‌ها / پرونده‌ها", "fields": _REQUEST_FIELDS, "rows": request_rows},
         ]
     }

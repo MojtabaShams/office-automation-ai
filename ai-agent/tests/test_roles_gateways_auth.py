@@ -11,12 +11,8 @@ import pytest
 from app.core import rate_limit
 
 
-def _valid_national_id(seed: int) -> str:
-    digits = [int(char) for char in f"{seed:09d}"[-9:]]
-    total = sum(digit * (10 - index) for index, digit in enumerate(digits))
-    remainder = total % 11
-    check = remainder if remainder < 2 else 11 - remainder
-    return "".join(str(digit) for digit in digits) + str(check)
+def _national_id(seed: int) -> str:
+    return f"{seed:010d}"[-10:]
 
 
 def _unique_mobile() -> str:
@@ -24,7 +20,7 @@ def _unique_mobile() -> str:
 
 
 def _unique_national_id() -> str:
-    return _valid_national_id(int(uuid.uuid4().hex[:8], 16) % 1_000_000_000)
+    return _national_id(int(uuid.uuid4().hex[:8], 16) % 1_000_000_000)
 
 
 @pytest.fixture(autouse=True)
@@ -88,7 +84,7 @@ def employee_auth(client, admin_auth) -> dict:
 
 
 # ---------------------------------------------------------------------------- TTL
-def test_login_token_expires_in_thirty_minutes(client, account) -> None:
+def test_login_token_expires_in_thirty_minutes(client, account, auth) -> None:
     response = client.post(
         "/api/auth/login", json={"mobile": account["mobile"], "password": account["password"]}
     )
@@ -96,12 +92,14 @@ def test_login_token_expires_in_thirty_minutes(client, account) -> None:
     body = response.json()
 
     assert body["expires_in"] == 30 * 60
+    assert "خوش آمدید" in body["message"]
+    assert "کمکتون" in body["message"]
     expires_at = datetime.fromisoformat(body["expires_at"])
     remaining = (expires_at - datetime.now(timezone.utc)).total_seconds()
     assert 29 * 60 <= remaining <= 30 * 60 + 5
 
 
-def test_expired_token_is_rejected_with_401(client, account) -> None:
+def test_expired_token_is_rejected_with_401(client, account, auth) -> None:
     from app.core.database import SessionLocal
     from app.core.security import hash_token
     from app.models.base import utcnow
@@ -125,7 +123,7 @@ def test_expired_token_is_rejected_with_401(client, account) -> None:
     assert response.status_code == 401
 
 
-def test_logout_invalidates_the_token_on_the_server(client, account) -> None:
+def test_logout_invalidates_the_token_on_the_server(client, account, auth) -> None:
     login = client.post(
         "/api/auth/login", json={"mobile": account["mobile"], "password": account["password"]}
     )
@@ -168,6 +166,7 @@ def test_register_requires_matching_password_confirmation(client) -> None:
         "/api/auth/register",
         json={
             "full_name": "کاربر ناهمخوان",
+            "username": f"mismatch_{uuid.uuid4().hex[:8]}",
             "national_id": _unique_national_id(),
             "mobile": mobile,
             "password": "Test@12345",
@@ -176,6 +175,74 @@ def test_register_requires_matching_password_confirmation(client) -> None:
     )
     assert response.status_code == 422
     assert "یکسان" in response.json()["message"]
+
+
+def test_register_rejects_password_without_symbol(client) -> None:
+    response = client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "کاربر رمز ضعیف",
+            "username": f"weak_{uuid.uuid4().hex[:8]}",
+            "national_id": _unique_national_id(),
+            "mobile": _unique_mobile(),
+            "password": "Password123",
+            "password_confirm": "Password123",
+        },
+    )
+
+    assert response.status_code == 422
+    assert "نماد" in response.json()["message"]
+
+
+def test_registration_accepts_ten_persian_digits_and_assigns_applicant(client) -> None:
+    from app.core.database import SessionLocal
+    from app.models.role import Role
+    from app.models.user import User
+
+    national_id = _unique_national_id()
+    username = f"Applicant_User_{uuid.uuid4().hex[:8]}"
+    persian_national_id = national_id.translate(str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹"))
+    response = client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "کاربر ثبت‌نام",
+            "username": username,
+            "national_id": persian_national_id,
+            "mobile": _unique_mobile(),
+            "password": "Strong@1234",
+            "password_confirm": "Strong@1234",
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["user"]["national_id"] == national_id
+    assert payload["user"]["username"] == username.lower()
+    assert payload["user"]["role"] == "applicant"
+    assert "خوش آمدید" in payload["message"]
+    assert "کمکتون" in payload["message"]
+
+    with SessionLocal() as db:
+        user = db.get(User, payload["user"]["id"])
+        assert user is not None
+        applicant_role = db.query(Role).filter(Role.code == "applicant").one()
+        assert user.role_id == applicant_role.id
+        assert user.organization_id == applicant_role.organization_id
+        assert payload["user"]["organization_id"] == applicant_role.organization_id
+
+    duplicate = client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "کاربر نام کاربری تکراری",
+            "username": username.upper(),
+            "national_id": _unique_national_id(),
+            "mobile": _unique_mobile(),
+            "password": "Strong@1234",
+            "password_confirm": "Strong@1234",
+        },
+    )
+    assert duplicate.status_code == 409
+    assert "نام کاربری" in duplicate.json()["message"]
 
 
 def test_profile_can_be_updated(client, auth) -> None:
@@ -204,6 +271,7 @@ def test_employee_has_scoped_permissions(client, employee_auth) -> None:
     assert employee_auth["user"]["role"] == "employee"
 
     assert client.get("/api/roles/catalog", headers=headers).status_code == 200
+    assert client.get("/api/organizations", headers=headers).status_code == 200
     assert client.get("/api/payment-gateways", headers=headers).status_code == 200
     assert client.get("/api/users", headers=headers).status_code == 200
     assert client.get("/api/admin/overview", headers=headers).status_code == 200
@@ -221,6 +289,107 @@ def test_employee_has_scoped_permissions(client, employee_auth) -> None:
         ).status_code
         == 403
     )
+
+
+def test_organizations_scope_roles_and_admin_users_accept_exact_ten_digit_ids(
+    client, admin_auth
+) -> None:
+    headers = admin_auth["headers"]
+    slug = f"test-org-{uuid.uuid4().hex[:8]}"
+    organization_response = client.post(
+        "/api/organizations",
+        json={
+            "name": "سازمان آزمایشی",
+            "slug": slug,
+            "logoUrl": "https://example.test/logo.png",
+            "address": "تهران",
+            "phone": "02112345678",
+            "email": "office@example.test",
+            "description": "سازمان برای آزمون دامنه نقش‌ها",
+            "isActive": True,
+        },
+        headers=headers,
+    )
+    assert organization_response.status_code == 200, organization_response.text
+    organization = organization_response.json()["organization"]
+    assert organization["slug"] == slug
+    assert organization["roleCount"] == 0
+
+    role_response = client.post(
+        "/api/roles",
+        json={
+            "name": "نقش آزمایشی",
+            "code": f"test_role_{uuid.uuid4().hex[:8]}",
+            "organization_id": organization["id"],
+            "permissions": {},
+        },
+        headers=headers,
+    )
+    assert role_response.status_code == 200, role_response.text
+    role = role_response.json()["role"]
+    assert role["organizationId"] == organization["id"]
+    assert role["organizationName"] == organization["name"]
+
+    scoped_roles = client.get(
+        f"/api/roles?organization_id={organization['id']}",
+        headers=headers,
+    )
+    assert scoped_roles.status_code == 200, scoped_roles.text
+    assert [item["id"] for item in scoped_roles.json()["roles"]] == [role["id"]]
+
+    national_id = str(uuid.uuid4().int % 10_000_000_000).zfill(10)
+    user_response = client.post(
+        "/api/users",
+        json={
+            "fullName": "کاربر سازمانی آزمون",
+            "mobile": _unique_mobile(),
+            "nationalId": national_id,
+            "password": "Strong@12345",
+            "roleId": role["id"],
+            "organizationId": organization["id"],
+        },
+        headers=headers,
+    )
+    assert user_response.status_code == 200, user_response.text
+    user = user_response.json()["user"]
+    assert user["nationalId"] == national_id
+    assert user["organizationId"] == organization["id"]
+    assert user["organizationName"] == organization["name"]
+    assert user["avatar"] == ""
+
+    invalid_id = client.post(
+        "/api/users",
+        json={
+            "fullName": "کاربر کد نامعتبر",
+            "mobile": _unique_mobile(),
+            "nationalId": "12345678x0",
+            "password": "Strong@12345",
+            "roleId": role["id"],
+            "organizationId": organization["id"],
+        },
+        headers=headers,
+    )
+    assert invalid_id.status_code == 422
+
+    mismatched_role = client.post(
+        "/api/users",
+        json={
+            "fullName": "کاربر نقش ناسازگار",
+            "mobile": _unique_mobile(),
+            "nationalId": str((int(national_id) + 1) % 10_000_000_000).zfill(10),
+            "password": "Strong@12345",
+            "roleId": "role-employee",
+            "organizationId": organization["id"],
+        },
+        headers=headers,
+    )
+    assert mismatched_role.status_code == 422
+
+    protected_delete = client.delete(
+        f"/api/organizations/{organization['id']}",
+        headers=headers,
+    )
+    assert protected_delete.status_code == 409
 
 
 def test_super_admin_sees_the_full_permission_matrix(client, admin_auth) -> None:

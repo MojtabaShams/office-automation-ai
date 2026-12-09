@@ -51,7 +51,7 @@ function formatMessageDate(value: string) {
 
 function messagePreview(message: ChatMessage | undefined, people: Employee[]) {
   if (!message) return "هنوز پیامی ارسال نشده";
-  const sender = people.find((person) => person.id === message.senderId)?.fullName ?? "کارمند";
+  const sender = people.find((person) => person.id === message.senderId)?.fullName ?? "کاربر";
   const content = message.text || (message.attachments.length ? "فایل پیوست" : "");
   return `${sender}: ${content}`;
 }
@@ -333,7 +333,7 @@ export default function MessagesPage() {
         <MessageCircle className="h-7 w-7 text-[#15554f]" />
         <div>
           <h1 className="text-xl font-black">پیام‌ها</h1>
-          <p className={`mt-0.5 text-xs ${t.sub}`}>گفتگوی گروهی کارمندان و پیام خصوصی</p>
+          <p className={`mt-0.5 text-xs ${t.sub}`}>گفتگوی گروهی کاربران و پیام خصوصی</p>
         </div>
       </div>
 
@@ -379,7 +379,7 @@ export default function MessagesPage() {
               </span>
               <span className="min-w-0 flex-1">
                 <span className="flex items-center justify-between gap-2">
-                  <span className="truncate text-sm font-bold">گروه همه کارمندان</span>
+                  <span className="truncate text-sm font-bold">گروه همه کاربران</span>
                   {unreadGroupCount > 0 && (
                     <span className={`rounded-full px-2 py-0.5 text-[0.65rem] ${t.badge}`}>
                       {unreadGroupCount}
@@ -464,7 +464,7 @@ export default function MessagesPage() {
             </span>
             <div className="min-w-0 flex-1">
               <h2 className="truncate text-sm font-bold">
-                {activePeer?.fullName ?? "گروه همه کارمندان"}
+                {activePeer?.fullName ?? "گروه همه کاربران"}
               </h2>
               <p className={`mt-0.5 text-[0.68rem] ${t.sub}`}>
                 {activePeer
@@ -502,7 +502,7 @@ export default function MessagesPage() {
                 </span>
                 <p className={`text-sm font-semibold ${t.text}`}>گفتگو را شروع کنید</p>
                 <p className="mt-1 text-xs leading-5">
-                  اولین پیام یا فایل را برای {activePeer?.fullName ?? "همه کارمندان"} بفرستید.
+                  اولین پیام یا فایل را برای {activePeer?.fullName ?? "همه کاربران"} بفرستید.
                 </p>
               </div>
             )}
@@ -524,7 +524,7 @@ export default function MessagesPage() {
                   >
                     {!ownMessage && !activePeer && (
                       <p className="mb-1 text-[0.68rem] font-bold text-[#276e63]">
-                        {sender?.fullName ?? "کارمند"}
+                        {sender?.fullName ?? "کاربر"}
                       </p>
                     )}
                     {editingId === message.id ? (

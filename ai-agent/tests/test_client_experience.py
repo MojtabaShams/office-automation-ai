@@ -27,12 +27,8 @@ AVATAR = (
 )
 
 
-def _valid_national_id(seed: int) -> str:
-    digits = [int(char) for char in f"{seed:09d}"[-9:]]
-    total = sum(digit * (10 - index) for index, digit in enumerate(digits))
-    remainder = total % 11
-    check = remainder if remainder < 2 else 11 - remainder
-    return "".join(str(digit) for digit in digits) + str(check)
+def _national_id(seed: int) -> str:
+    return f"{seed:010d}"[-10:]
 
 
 @pytest.fixture(scope="module")
@@ -40,7 +36,8 @@ def second_user(client) -> dict:
     unique = uuid.uuid4().hex[:8]
     payload = {
         "full_name": "کاربر دوم آزمون",
-        "national_id": _valid_national_id(int(unique, 16) % 1_000_000_000),
+        "username": f"second_{unique}",
+        "national_id": _national_id(int(unique, 16) % 1_000_000_000),
         "mobile": f"09{random.SystemRandom().randint(0, 999_999_999):09d}",
         "password": "Test@12345",
         "password_confirm": "Test@12345",
@@ -206,3 +203,57 @@ def test_one_request_per_day_and_form_is_removed_after_submit(
     assert messages
     assert all(message.get("form_id") != "leave_request" for message in messages)
     assert any(message["role"] == "assistant" and message["content"] for message in messages)
+
+
+def test_closing_form_acknowledges_and_clears_pending_flow(client, auth) -> None:
+    from app.core.database import SessionLocal
+    from app.repositories import session_repo
+
+    created = client.post("/api/chat/sessions", headers=auth["headers"])
+    assert created.status_code == 200, created.text
+    session_id = created.json()["session_id"]
+
+    db = SessionLocal()
+    try:
+        session = session_repo.get_chat_session(
+            db, session_id, user_id=auth["user"]["id"]
+        )
+        assert session is not None
+        session_repo.set_pending_form(db, session, "leave_request")
+        session_repo.set_guidance(
+            db, session, process_id="process-leave", stage="stepper"
+        )
+    finally:
+        db.close()
+
+    response = client.post(
+        "/api/chat",
+        json={
+            "message": "فرایند درخواست مرخصی را بستم.",
+            "intent": "close_form",
+            "session_id": session_id,
+        },
+        headers=auth["headers"],
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["intent"] == "form_closed"
+    assert "برای درخواست دیگری" in response.json()["message"]
+
+    detail = client.get(
+        f"/api/chat/sessions/{session_id}", headers=auth["headers"]
+    )
+    messages = detail.json()["messages"]
+    assert messages[-2]["content"] == "فرایند درخواست مرخصی را بستم."
+    assert "برای درخواست دیگری" in messages[-1]["content"]
+
+    db = SessionLocal()
+    try:
+        session = session_repo.get_chat_session(
+            db, session_id, user_id=auth["user"]["id"]
+        )
+        assert session is not None
+        assert session.pending_form_id is None
+        assert session.pending_process_id is None
+        assert session.guidance_stage is None
+    finally:
+        db.close()

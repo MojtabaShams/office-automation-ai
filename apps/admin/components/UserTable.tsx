@@ -25,12 +25,12 @@ import {
   ChevronLeft,
 } from "lucide-react";
 import { useTheme } from "../theme-context";
-import type { Employee } from "../app/lib/employee-view";
+import type { AdminUserRow } from "../app/lib/user-view";
 import { formatJalali } from "../app/lib/jalali";
 import JalaliDateRangeFilter, { DateRangeValue } from "./JalaliDateRangeFilter";
 import ThemedSelect from "./ThemedSelect";
 
-const dateRangeFilterFn: FilterFn<Employee> = (row, columnId, filterValue: DateRangeValue) => {
+const dateRangeFilterFn: FilterFn<AdminUserRow> = (row, columnId, filterValue: DateRangeValue) => {
   if (!filterValue) return true;
   const value = row.getValue(columnId) as Date | null;
   if (!value) return false;
@@ -39,7 +39,7 @@ const dateRangeFilterFn: FilterFn<Employee> = (row, columnId, filterValue: DateR
   return true;
 };
 
-const globalFilterFn: FilterFn<Employee> = (row, _columnId, filterValue) => {
+const globalFilterFn: FilterFn<AdminUserRow> = (row, _columnId, filterValue) => {
   const search = String(filterValue ?? "").toLowerCase();
   if (!search) return true;
   return row.getVisibleCells().some((cell) => {
@@ -48,13 +48,59 @@ const globalFilterFn: FilterFn<Employee> = (row, _columnId, filterValue) => {
   });
 };
 
-function getCellText(employee: Employee, columnId: string, value: unknown) {
+function getCellText(user: AdminUserRow, columnId: string, value: unknown) {
   if (columnId === "select") return "";
-  if (columnId === "status") return employee.status === "active" ? "فعال" : "غیرفعال";
-  if (columnId === "lastLoginAt") {
-    return employee.lastLoginAt ? formatJalali(employee.lastLoginAt) : "—";
+  if (columnId === "avatar") return user.fullName;
+  if (columnId === "status") return user.status === "active" ? "فعال" : "غیرفعال";
+  if (columnId === "lastLoginAt" || columnId === "createdAt") {
+    const date = columnId === "lastLoginAt" ? user.lastLoginAt : user.createdAt;
+    return date ? formatJalali(date) : "—";
   }
   return String(value ?? "");
+}
+
+function initials(fullName: string) {
+  return fullName.trim().split(/\s+/).slice(0, 2).map((part) => part[0] ?? "").join("");
+}
+
+function avatarColor(userId: string) {
+  const colors = [
+    "bg-teal-600",
+    "bg-blue-600",
+    "bg-violet-600",
+    "bg-rose-600",
+    "bg-amber-600",
+    "bg-cyan-700",
+  ];
+  const hash = Array.from(userId).reduce(
+    (total, character) => Math.imul(total ^ character.charCodeAt(0), 16777619),
+    2166136261,
+  );
+  return colors[(hash >>> 0) % colors.length];
+}
+
+function UserAvatar({ user }: { user: AdminUserRow }) {
+  const [imageFailed, setImageFailed] = useState(false);
+
+  useEffect(() => {
+    setImageFailed(false);
+  }, [user.avatar]);
+
+  return user.avatar && !imageFailed ? (
+    <img
+      src={user.avatar}
+      alt={`تصویر ${user.fullName}`}
+      onError={() => setImageFailed(true)}
+      className="h-8 w-8 rounded-full object-cover"
+    />
+  ) : (
+    <span
+      aria-label={`آواتار ${user.fullName}`}
+      className={`flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold text-white ${avatarColor(user.id)}`}
+    >
+      {initials(user.fullName)}
+    </span>
+  );
 }
 
 function countMatches(text: string, query: string) {
@@ -121,7 +167,7 @@ function HighlightedText({
   return <>{parts}</>;
 }
 
-export default function EmployeeTable({
+export default function UserTable({
   data,
   globalFilter,
   selectedId,
@@ -134,7 +180,7 @@ export default function EmployeeTable({
   onMatchCountChange,
   stickyHeaderTop,
 }: {
-  data: Employee[];
+  data: AdminUserRow[];
   globalFilter: string;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
@@ -148,7 +194,7 @@ export default function EmployeeTable({
 }) {
   const { isDarkMode } = useTheme();
 
-  const columns = useMemo<ColumnDef<Employee>[]>(
+  const columns = useMemo<ColumnDef<AdminUserRow>[]>(
     () => [
       {
         id: "select",
@@ -162,12 +208,26 @@ export default function EmployeeTable({
         cell: ({ row }) => (
           <input
             type="radio"
-            name="employee-row"
+            name="user-row"
             checked={selectedId === row.original.id}
             onChange={() => onSelect(selectedId === row.original.id ? null : row.original.id)}
             onClick={(e) => e.stopPropagation()}
             className="h-4 w-4 accent-[#15554f]"
           />
+        ),
+      },
+      {
+        accessorKey: "avatar",
+        header: "تصویر کاربر",
+        size: 78,
+        minSize: 64,
+        maxSize: 100,
+        enableSorting: false,
+        enableColumnFilter: false,
+        cell: ({ row }) => (
+          <span className="flex justify-center">
+            <UserAvatar user={row.original} />
+          </span>
         ),
       },
       {
@@ -177,9 +237,11 @@ export default function EmployeeTable({
         minSize: 120,
         maxSize: 360,
       },
+      { accessorKey: "username", header: "نام کاربری", size: 130, minSize: 100, maxSize: 260 },
+      { accessorKey: "nationalId", header: "کد ملی", size: 120, minSize: 90, maxSize: 200 },
       { accessorKey: "email", header: "ایمیل", size: 190, minSize: 130, maxSize: 400 },
       { accessorKey: "phone", header: "شماره تماس", size: 130, minSize: 100, maxSize: 280 },
-      { accessorKey: "unit", header: "واحد سازمانی", size: 145, minSize: 105, maxSize: 320 },
+      { accessorKey: "organizationName", header: "واحد سازمانی", size: 145, minSize: 105, maxSize: 320 },
       { accessorKey: "role", header: "نقش", size: 130, minSize: 100, maxSize: 320 },
       {
         accessorKey: "status",
@@ -208,6 +270,15 @@ export default function EmployeeTable({
             </span>
           );
         },
+      },
+      {
+        accessorKey: "createdAt",
+        header: "زمان ثبت کاربر",
+        size: 155,
+        minSize: 115,
+        maxSize: 300,
+        cell: ({ getValue }) => formatJalali(getValue() as Date),
+        sortingFn: (a, b) => a.original.createdAt.getTime() - b.original.createdAt.getTime(),
       },
       {
         accessorKey: "lastLoginAt",
@@ -391,27 +462,35 @@ export default function EmployeeTable({
     try {
       const XLSX = await import("xlsx");
       const headers = [
+        "تصویر کاربر",
         "نام و نام خانوادگی",
+        "نام کاربری",
+        "کد ملی",
         "ایمیل",
         "شماره تماس",
         "واحد سازمانی",
         "نقش",
         "وضعیت",
+        "زمان ثبت کاربر",
         "آخرین ورود",
       ];
       const rows = table.getFilteredRowModel().rows.map(({ original }) => [
+        original.avatar ? "تصویر بارگذاری‌شده" : "آواتار تولیدشده",
         original.fullName,
+        original.username,
+        original.nationalId,
         original.email,
         original.phone,
-        original.unit,
+        original.organizationName,
         original.role,
         original.status === "active" ? "فعال" : "غیرفعال",
+        formatJalali(original.createdAt),
         original.lastLoginAt ? formatJalali(original.lastLoginAt) : "—",
       ]);
       const worksheet = XLSX.utils.aoa_to_sheet([headers, ...rows]);
       const workbook = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(workbook, worksheet, "کارمندان");
-      XLSX.writeFile(workbook, "employees.xlsx");
+      XLSX.utils.book_append_sheet(workbook, worksheet, "کاربران");
+      XLSX.writeFile(workbook, "users.xlsx");
     } catch (error) {
       console.error("خروجی گرفتن فایل Excel ناموفق بود:", error);
       window.alert("ساخت فایل Excel با خطا مواجه شد. لطفاً دوباره تلاش کنید.");
@@ -544,7 +623,7 @@ export default function EmployeeTable({
                     style={{ width: `${(cell.column.getSize() / visibleColumnSize) * 100}%` }}
                     className={`relative z-0 break-words border-b border-e px-2 py-2.5 ${t.cellBorder}`}
                   >
-                    {cell.column.id === "select" ? (
+                    {cell.column.id === "select" || cell.column.id === "avatar" ? (
                       flexRender(cell.column.columnDef.cell, cell.getContext())
                     ) : cell.column.id === "status" ? (
                       <span

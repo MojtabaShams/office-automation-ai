@@ -240,7 +240,7 @@ def test_employee_can_submit_the_employee_intake_stage(client, employee_auth) ->
 
     assert response.status_code == 200, response.text
     result = response.json()
-    assert result["case"]["currentStageTitle"] == "بررسی مدیر"
+    assert result["case"]["currentStageTitle"] == "بررسی منابع انسانی"
     assert result["trackingCode"]
 
 

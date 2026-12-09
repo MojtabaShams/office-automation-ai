@@ -12,6 +12,7 @@ from app.core.permissions import empty_matrix
 from .base import new_id, utcnow
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
+    from .organization import Organization
     from .user import User
 
 
@@ -22,6 +23,9 @@ class Role(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: new_id("role"))
     code: Mapped[str] = mapped_column(String(50), nullable=False, unique=True, index=True)
+    organization_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_system: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
@@ -36,6 +40,7 @@ class Role(Base):
         passive_deletes=True,
         lazy="selectin",
     )
+    organization_record: Mapped["Organization"] = relationship(back_populates="roles", lazy="joined")
     users: Mapped[list["User"]] = relationship(  # noqa: F821
         back_populates="role_record",
         passive_deletes=True,

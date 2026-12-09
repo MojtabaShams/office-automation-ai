@@ -10,10 +10,11 @@ import type { FormDefinition } from "./mock-forms";
 import { normalizeProcess, type ProcessDefinition, type ProcessStatus } from "./mock-processes";
 import type { ReportDefinition } from "./report-types";
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_ADMIN_API_URL ??
-  process.env.NEXT_PUBLIC_AGENT_API_URL ??
+const configuredApiBase =
+  process.env.NEXT_PUBLIC_ADMIN_API_URL?.trim() ||
+  process.env.NEXT_PUBLIC_AGENT_API_URL?.trim() ||
   "http://127.0.0.1:8000";
+const API_BASE = configuredApiBase.replace(/\/+$/, "").replace(/(?:\/api)+$/i, "");
 
 export const ADMIN_SESSION_KEY = "office-admin-session-v1";
 export const SESSION_EXPIRED_EVENT = "office-admin-session-expired";
@@ -23,10 +24,13 @@ export type PermissionMatrix = Record<string, Record<string, boolean>>;
 export type AuthUser = {
   id: string;
   full_name: string;
+  username: string;
   national_id: string;
   mobile: string;
   email: string;
   unit: string;
+  organization_id?: string;
+  organization_name?: string;
   avatar: string;
   role: string;
   role_name: string;
@@ -55,10 +59,14 @@ export type AuthResponse = {
 export type AdminUser = {
   id: string;
   fullName: string;
+  username: string;
   email: string;
   phone: string;
   nationalId: string;
   unit: string;
+  organizationId: string;
+  organizationName: string;
+  avatar: string;
   role: string;
   roleCode: string;
   accessLevelId: string;
@@ -69,12 +77,14 @@ export type AdminUser = {
   createdAt: string;
 };
 
-export type EmployeeInput = {
+export type UserInput = {
   fullName: string;
   mobile: string;
   nationalId: string;
+  avatar?: string;
   password: string;
   roleId: string;
+  organizationId: string;
   email?: string;
   unit?: string;
   isActive?: boolean;
@@ -83,11 +93,29 @@ export type EmployeeInput = {
 export type Role = {
   id: string;
   code: string;
+  organizationId: string;
+  organizationName: string;
   name: string;
   description: string;
   isSystem: boolean;
   permissions: PermissionMatrix;
   userCount: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type Organization = {
+  id: string;
+  name: string;
+  slug: string;
+  logoUrl: string;
+  address: string;
+  phone: string;
+  email: string;
+  description: string;
+  isActive: boolean;
+  userCount: number;
+  roleCount: number;
   createdAt: string;
   updatedAt: string;
 };
@@ -174,8 +202,9 @@ export async function adminRequest<T>(
       clearStoredSession();
       if (isBrowser()) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
     }
+    const message = data.detail || data.message || `خطای سرور (${res.status})`;
     throw new ApiError(
-      data.detail || data.message || `خطای سرور (${res.status})`,
+      res.status === 404 ? `${message} (${path})` : message,
       res.status,
       data.code,
     );
@@ -242,6 +271,7 @@ export async function changePassword(input: {
 export async function listUsers(params: {
   query?: string;
   roleId?: string;
+  organizationId?: string;
   status?: "active" | "inactive";
   limit?: number;
   offset?: number;
@@ -249,13 +279,14 @@ export async function listUsers(params: {
   const search = new URLSearchParams();
   if (params.query) search.set("q", params.query);
   if (params.roleId) search.set("role_id", params.roleId);
+  if (params.organizationId) search.set("organization_id", params.organizationId);
   if (params.status) search.set("status", params.status);
   search.set("limit", String(params.limit ?? 200));
   if (params.offset) search.set("offset", String(params.offset));
   return adminRequest(`/api/users?${search.toString()}`);
 }
 
-export async function createUser(input: EmployeeInput): Promise<AdminUser> {
+export async function createUser(input: UserInput): Promise<AdminUser> {
   const data = await adminRequest<{ user: AdminUser }>("/api/users", {
     method: "POST",
     body: JSON.stringify({
@@ -264,8 +295,10 @@ export async function createUser(input: EmployeeInput): Promise<AdminUser> {
       national_id: input.nationalId,
       password: input.password,
       role_id: input.roleId,
+      organization_id: input.organizationId,
       email: input.email || null,
       unit: input.unit || null,
+      ...(input.avatar !== undefined ? { avatar: input.avatar || null } : {}),
       is_active: input.isActive ?? true,
     }),
   });
@@ -279,8 +312,10 @@ export async function updateUser(
     mobile?: string;
     nationalId?: string;
     roleId?: string;
+    organizationId?: string;
     email?: string;
     unit?: string;
+    avatar?: string;
     isActive?: boolean;
   },
 ): Promise<AdminUser> {
@@ -291,8 +326,10 @@ export async function updateUser(
       ...(input.mobile !== undefined ? { mobile: input.mobile } : {}),
       ...(input.nationalId !== undefined ? { national_id: input.nationalId } : {}),
       ...(input.roleId !== undefined ? { role_id: input.roleId } : {}),
+      ...(input.organizationId !== undefined ? { organization_id: input.organizationId } : {}),
       ...(input.email !== undefined ? { email: input.email } : {}),
       ...(input.unit !== undefined ? { unit: input.unit } : {}),
+      ...(input.avatar !== undefined ? { avatar: input.avatar } : {}),
       ...(input.isActive !== undefined ? { is_active: input.isActive } : {}),
     }),
   });
@@ -312,8 +349,9 @@ export async function deleteUser(id: string): Promise<void> {
 }
 
 // --------------------------------------------------------------------- roles
-export async function listRoles(): Promise<{ roles: Role[]; count: number }> {
-  return adminRequest("/api/roles");
+export async function listRoles(organizationId?: string): Promise<{ roles: Role[]; count: number }> {
+  const search = organizationId ? `?organization_id=${encodeURIComponent(organizationId)}` : "";
+  return adminRequest(`/api/roles${search}`);
 }
 
 export async function getRoleCatalog(): Promise<PermissionCatalog> {
@@ -325,10 +363,17 @@ export async function createRole(input: {
   code: string;
   description?: string;
   permissions: PermissionMatrix;
+  organizationId: string;
 }): Promise<Role> {
   const data = await adminRequest<{ role: Role }>("/api/roles", {
     method: "POST",
-    body: JSON.stringify(input),
+    body: JSON.stringify({
+      name: input.name,
+      code: input.code,
+      description: input.description,
+      permissions: input.permissions,
+      organization_id: input.organizationId,
+    }),
   });
   return data.role;
 }
@@ -357,6 +402,75 @@ export async function setRolePermissions(
 
 export async function deleteRole(id: string): Promise<void> {
   await adminRequest(`/api/roles/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+// ----------------------------------------------------------- organizations
+export async function listOrganizations(
+  activeOnly = false,
+): Promise<{ organizations: Organization[]; count: number }> {
+  return adminRequest(`/api/organizations?active_only=${activeOnly}`);
+}
+
+export async function createOrganization(input: {
+  name: string;
+  slug: string;
+  logoUrl?: string;
+  address?: string;
+  phone?: string;
+  email?: string;
+  description?: string;
+  isActive?: boolean;
+}): Promise<Organization> {
+  const data = await adminRequest<{ organization: Organization }>("/api/organizations", {
+    method: "POST",
+    body: JSON.stringify({
+      name: input.name,
+      slug: input.slug,
+      logo_url: input.logoUrl || null,
+      address: input.address || null,
+      phone: input.phone || null,
+      email: input.email || null,
+      description: input.description || null,
+      is_active: input.isActive ?? true,
+    }),
+  });
+  return data.organization;
+}
+
+export async function updateOrganization(
+  id: string,
+  input: {
+    name?: string;
+    slug?: string;
+    logoUrl?: string;
+    address?: string;
+    phone?: string;
+    email?: string;
+    description?: string;
+    isActive?: boolean;
+  },
+): Promise<Organization> {
+  const data = await adminRequest<{ organization: Organization }>(
+    `/api/organizations/${encodeURIComponent(id)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.slug !== undefined ? { slug: input.slug } : {}),
+        ...(input.logoUrl !== undefined ? { logo_url: input.logoUrl } : {}),
+        ...(input.address !== undefined ? { address: input.address } : {}),
+        ...(input.phone !== undefined ? { phone: input.phone } : {}),
+        ...(input.email !== undefined ? { email: input.email } : {}),
+        ...(input.description !== undefined ? { description: input.description } : {}),
+        ...(input.isActive !== undefined ? { is_active: input.isActive } : {}),
+      }),
+    },
+  );
+  return data.organization;
+}
+
+export async function deleteOrganization(id: string): Promise<void> {
+  await adminRequest(`/api/organizations/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
 // --------------------------------------------------------------- submissions

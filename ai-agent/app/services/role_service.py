@@ -21,7 +21,7 @@ from app.core.permissions import (
 )
 from app.core.serialization import iso
 from app.models.role import Role
-from app.repositories import role_repo
+from app.repositories import organization_repo, role_repo
 
 _CODE_RE = re.compile(r"^[a-z][a-z0-9_]{2,49}$")
 
@@ -30,6 +30,8 @@ def role_payload(role: Role, *, user_count: int | None = None) -> dict[str, Any]
     return {
         "id": role.id,
         "code": role.code,
+        "organizationId": role.organization_id,
+        "organizationName": role.organization_record.name,
         "name": role.name,
         "description": role.description or "",
         "isSystem": role.is_system,
@@ -44,8 +46,8 @@ def catalog_payload() -> dict[str, Any]:
     return {"resources": catalog(), "actions": action_labels()}
 
 
-def list_roles(db: Session) -> list[dict[str, Any]]:
-    roles = role_repo.list_roles(db)
+def list_roles(db: Session, *, organization_id: str | None = None) -> list[dict[str, Any]]:
+    roles = role_repo.list_roles(db, organization_id=organization_id)
     return [role_payload(role, user_count=role_repo.count_users(db, role.id)) for role in roles]
 
 
@@ -63,6 +65,7 @@ def create_role(
     code: str,
     description: str | None,
     permissions: dict[str, dict[str, Any]] | None,
+    organization_id: str | None = None,
 ) -> dict[str, Any]:
     name = (name or "").strip()
     code = (code or "").strip().lower()
@@ -72,11 +75,21 @@ def create_role(
         raise ValidationError("کد نقش باید با حرف شروع شود و فقط شامل حروف کوچک، رقم و زیرخط باشد.")
     if role_repo.get_role_by_code(db, code) is not None:
         raise Conflict("نقشی با این کد قبلاً ثبت شده است.")
+    organization = (
+        organization_repo.get_organization(db, organization_id)
+        if organization_id
+        else organization_repo.ensure_default_organization(db)
+    )
+    if organization is None:
+        raise NotFound("سازمان انتخاب‌شده یافت نشد.")
+    if not organization.is_active:
+        raise ValidationError("نقش فقط می‌تواند در یک سازمان فعال ایجاد شود.")
 
     role = role_repo.create_role(
         db,
         code=code,
         name=name,
+        organization_id=organization.id,
         description=(description or "").strip() or None,
         pairs=pairs_from_matrix(permissions or {}),
     )

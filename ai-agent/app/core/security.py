@@ -89,11 +89,13 @@ def hash_token(token: str) -> str:
 
 
 def validate_password_strength(password: str) -> str | None:
-    """Return an error message, or ``None`` when the password is acceptable."""
+    """Require length, a letter, a digit, and a non-whitespace symbol."""
     if len(password or "") < 8:
         return "رمز عبور باید حداقل ۸ کاراکتر باشد."
     if not any(char.isalpha() for char in password):
         return "رمز عبور باید حداقل یک حرف داشته باشد."
     if not any(char.isdigit() for char in password):
         return "رمز عبور باید حداقل یک رقم داشته باشد."
+    if not any(not char.isalnum() and not char.isspace() for char in password):
+        return "رمز عبور باید حداقل یک نماد مانند @ یا ! داشته باشد."
     return None

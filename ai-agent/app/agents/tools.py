@@ -17,7 +17,6 @@ from app.models.user import User
 from app.services import (
     consultation_service,
     form_service,
-    knowledge_service,
     process_access_service,
     process_flow_service,
     process_service,
@@ -25,16 +24,47 @@ from app.services import (
 )
 
 from . import activity, guidance, web_search
+from .search_sources import search_internal
 
 _current_db: contextvars.ContextVar[Session | None] = contextvars.ContextVar("agent_db", default=None)
 _current_user_id: contextvars.ContextVar[str | None] = contextvars.ContextVar("agent_user", default=None)
 _confirmed: contextvars.ContextVar[bool] = contextvars.ContextVar("agent_confirmed", default=False)
+_base_citations: contextvars.ContextVar[list[dict]] = contextvars.ContextVar(
+    "agent_base_citations", default=[]
+)
+_tool_citations: contextvars.ContextVar[list[dict] | None] = contextvars.ContextVar(
+    "agent_tool_citations", default=None
+)
 
 
-def set_context(*, db: Session, user_id: str | None, confirmed: bool = False) -> None:
+def set_context(
+    *,
+    db: Session,
+    user_id: str | None,
+    confirmed: bool = False,
+    citations: list[dict] | None = None,
+) -> None:
     _current_db.set(db)
     _current_user_id.set(user_id)
     _confirmed.set(confirmed)
+    _base_citations.set(list(citations or []))
+    _tool_citations.set([])
+
+
+def collected_tool_citations() -> list[dict]:
+    return [dict(citation) for citation in (_tool_citations.get() or [])]
+
+
+def _next_tool_reference() -> int:
+    return len(_base_citations.get()) + len(_tool_citations.get() or []) + 1
+
+
+def _record_tool_citations(citations: list[dict]) -> None:
+    buffer = _tool_citations.get()
+    if buffer is None:
+        buffer = []
+        _tool_citations.set(buffer)
+    buffer.extend(citations)
 
 
 def _require_db() -> Session | None:
@@ -57,13 +87,19 @@ def _process_access_error(db: Session, process_id: str) -> str | None:
 
 @tool
 def search_knowledge(query: str) -> str:
-    """جستجو در پایگاه دانش اداری برای یافتن قوانین، مقررات، مدارک و مراحل انجام کار."""
+    """جستجو در دانش داخلی و فرایندهای منتشرشده‌ای که نقش کاربر اجازه مشاهده آن‌ها را می‌دهد."""
     db = _require_db()
     if db is None:
         return "پایگاه دانش در دسترس نیست."
-    activity.record("knowledge")
-    context, _, chunks = knowledge_service.search_context(db, query)
-    if not chunks:
+    user_id = _current_user_id.get()
+    user = db.get(User, user_id) if user_id else None
+    context, citations, status = search_internal(
+        db, query, user=user, start_index=_next_tool_reference()
+    )
+    _record_tool_citations(citations)
+    if not context and status == "unavailable":
+        return "جستجوی پایگاه داخلی موقتاً در دسترس نیست."
+    if not context:
         return "در پایگاه دانش مطلبی پیدا نشد."
     return context
 
@@ -179,12 +215,18 @@ def get_process_forms(process_id: str) -> str:
 def search_web(query: str) -> str:
     """جستجوی اطلاعات عمومی در وب. فقط برای زمینه عمومی است، نه داده رسمی سازمان."""
     if not web_search.enabled():
-        return "جستجوی وب در این محیط فعال نیست؛ فقط از داده‌های پایگاه داده استفاده کن."
+        return "جستجوی وب در این محیط فعال نیست؛ فقط از داده‌های داخلی استفاده کن."
     activity.record("web")
-    text = web_search.search_text(query)
-    if not text:
+    results, status = web_search.search_with_status(query)
+    if status == "unavailable":
+        return "جستجوی وب موقتاً در دسترس نیست؛ نتیجه‌ای را حدس نزن."
+    if not results:
         return "نتیجه مفیدی در وب پیدا نشد."
-    return text
+    context, citations = web_search.format_context(
+        results, start_index=_next_tool_reference()
+    )
+    _record_tool_citations(citations)
+    return "[اطلاعات عمومی از وب — منبع رسمی سازمان نیست]\n" + context
 
 
 @tool

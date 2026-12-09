@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import re
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -23,20 +22,18 @@ from app.core.serialization import iso
 from app.core.text_utils import (
     is_valid_mobile,
     is_valid_national_id,
+    is_valid_username,
     normalize_mobile,
     normalize_national_id,
     normalize_person_name,
+    normalize_username,
 )
 from app.models.role import Role
 from app.models.user import User
 from app.repositories import role_repo, user_repo
+from app.services.avatar_service import validate_avatar_data_url
 
 logger = logging.getLogger(__name__)
-
-#: Only the resized JPEG/PNG/WebP produced by the profile page is accepted.
-_AVATAR_DATA_URL = re.compile(r"^data:image/(png|jpe?g|webp);base64,[A-Za-z0-9+/=\s]+$")
-_AVATAR_MAX_CHARS = 380_000
-
 
 @dataclass(slots=True)
 class AuthResult:
@@ -50,10 +47,13 @@ def public_user(user: User) -> dict:
     return {
         "id": user.id,
         "full_name": user.full_name,
+        "username": user.username,
         "national_id": user.national_id,
         "mobile": user.mobile,
         "email": user.email or "",
         "unit": user.unit or "",
+        "organization_id": user.organization_id or "",
+        "organization_name": user.organization_record.name if user.organization_record else "",
         "avatar": user.avatar or "",
         "role": user.role,
         "role_name": user.role_name,
@@ -76,16 +76,25 @@ def _role_for(db: Session, code: str) -> Role:
 
 
 def validate_registration(
-    *, full_name: str, national_id: str, mobile: str, password: str, password_confirm: str | None
-) -> tuple[str, str, str]:
+    *,
+    full_name: str,
+    username: str,
+    national_id: str,
+    mobile: str,
+    password: str,
+    password_confirm: str | None,
+) -> tuple[str, str, str, str]:
     full_name = normalize_person_name(full_name)
+    username = normalize_username(username)
     national_id = normalize_national_id(national_id)
     mobile = normalize_mobile(mobile)
 
     if len(full_name) < 3:
         raise ValidationError("نام و نام خانوادگی را کامل وارد کنید.")
+    if not is_valid_username(username):
+        raise ValidationError("نام کاربری باید ۳ تا ۳۲ نویسه و شامل حروف انگلیسی، عدد، نقطه، خط تیره یا زیرخط باشد.")
     if not is_valid_national_id(national_id):
-        raise ValidationError("کد ملی وارد شده معتبر نیست.")
+        raise ValidationError("کد ملی باید دقیقاً ۱۰ رقم باشد.")
     if not is_valid_mobile(mobile):
         raise ValidationError("شماره موبایل باید با ۰۹ شروع شده و ۱۱ رقم باشد.")
     if not password_confirm or password != password_confirm:
@@ -94,21 +103,23 @@ def validate_registration(
     if strength_error:
         raise ValidationError(strength_error)
 
-    return full_name, national_id, mobile
+    return full_name, username, national_id, mobile
 
 
 def register(
     db: Session,
     *,
     full_name: str,
+    username: str,
     national_id: str,
     mobile: str,
     password: str,
     password_confirm: str | None = None,
     user_agent: str | None = None,
 ) -> AuthResult:
-    full_name, national_id, mobile = validate_registration(
+    full_name, username, national_id, mobile = validate_registration(
         full_name=full_name,
+        username=username,
         national_id=national_id,
         mobile=mobile,
         password=password,
@@ -117,6 +128,8 @@ def register(
 
     if user_repo.get_user_by_mobile(db, mobile):
         raise Conflict("این شماره موبایل قبلاً ثبت شده است. وارد شوید یا رمز خود را بازیابی کنید.")
+    if user_repo.get_user_by_username(db, username):
+        raise Conflict("این نام کاربری قبلاً انتخاب شده است؛ نام دیگری وارد کنید.")
     if user_repo.get_user_by_national_id(db, national_id):
         raise Conflict("با این کد ملی قبلاً حساب کاربری ساخته شده است. وارد شوید.")
 
@@ -124,10 +137,12 @@ def register(
     user = user_repo.create_user(
         db,
         full_name=full_name,
+        username=username,
         national_id=national_id,
         mobile=mobile,
         password_hash=hash_password(password),
         role_id=role.id,
+        organization_id=role.organization_id,
     )
     token = generate_token()
     session = user_repo.create_session(db, token=token, user_id=user.id, user_agent=user_agent)
@@ -188,12 +203,7 @@ def update_profile(
     if unit is not None:
         user.unit = unit.strip()[:120] or None
     if avatar is not None:
-        if not avatar:
-            user.avatar = None
-        else:
-            if len(avatar) > _AVATAR_MAX_CHARS or not _AVATAR_DATA_URL.match(avatar):
-                raise ValidationError("تصویر پروفایل معتبر نیست؛ یک تصویر JPG یا PNG انتخاب کنید.")
-            user.avatar = avatar
+        user.avatar = validate_avatar_data_url(avatar)
     db.commit()
     db.refresh(user)
     return user
@@ -247,6 +257,7 @@ def create_admin(
     user = user_repo.get_user_by_mobile(db, mobile)
     if user is not None:
         user.role_id = role.id
+        user.organization_id = role.organization_id
         user.is_active = True
         db.commit()
         db.refresh(user)
@@ -267,6 +278,7 @@ def create_admin(
         mobile=mobile,
         password_hash=hash_password(password),
         role_id=role.id,
+        organization_id=role.organization_id,
     )
 
 

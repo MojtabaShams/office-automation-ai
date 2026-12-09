@@ -12,25 +12,43 @@ from __future__ import annotations
 import logging
 
 from langchain_core.runnables import RunnableConfig
+from sqlalchemy.exc import SQLAlchemyError
 
-from app.services import knowledge_service
+from app.models.user import User
 
 from ..backends import DbBackend, session_for
-from . import activity
 from ._utils import last_human_content
+from ..search_sources import retrieve_sources
 from .base import AgentMiddleware, StateUpdates
 
 logger = logging.getLogger(__name__)
 
 #: Intents that never benefit from a knowledge round-trip.
-_SKIP_INTENTS = frozenset({"greeting", "track", "process_continue", "process_stop"})
+_SKIP_INTENTS = frozenset(
+    {
+        "greeting",
+        "track",
+        "process_continue",
+        "process_stop",
+        "process_request",
+        "form_request",
+        "mission_request",
+        "process_unavailable",
+        "out_of_scope",
+    }
+)
 
 
 def retrieve(state: dict, config: RunnableConfig) -> StateUpdates:
-    """Search the knowledge base for the current message; never raises."""
+    """Search internal sources first and use public web results only when appropriate."""
     db = session_for(config)
     if db is None:
-        return {"context": "", "citations": []}
+        return {
+            "context": "",
+            "citations": [],
+            "internal_search_status": "unavailable",
+            "web_search_status": "not_requested",
+        }
 
     message = last_human_content(state.get("messages", []))
     if state.get("intent") in _SKIP_INTENTS:
@@ -43,13 +61,25 @@ def retrieve(state: dict, config: RunnableConfig) -> StateUpdates:
     query = message if pending_title == "—" else f"{message} {pending_title}"
 
     try:
-        activity.record("knowledge")
-        context, citations, _ = knowledge_service.search_context(db, query)
-    except Exception as exc:  # retrieval failure should degrade, not crash the turn
-        logger.warning("Knowledge retrieval failed: %s", exc)
-        return {"context": "", "citations": [], "query": query}
+        user = db.get(User, state.get("user_id")) if state.get("user_id") else None
+        sources = retrieve_sources(db, query, user=user)
+    except SQLAlchemyError as exc:
+        logger.warning("Search source assembly failed (%s)", type(exc).__name__)
+        return {
+            "context": "",
+            "citations": [],
+            "query": query,
+            "internal_search_status": "unavailable",
+            "web_search_status": "not_requested",
+        }
 
-    return {"context": context, "citations": citations, "query": query}
+    return {
+        "context": sources.context,
+        "citations": sources.citations,
+        "query": query,
+        "internal_search_status": sources.internal_status,
+        "web_search_status": sources.web_status,
+    }
 
 
 class RetrievalMiddleware(AgentMiddleware):

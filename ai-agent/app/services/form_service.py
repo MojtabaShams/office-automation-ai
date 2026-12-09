@@ -623,8 +623,8 @@ def find_form_id(db: Session, text: str) -> str | None:
         "اضافه کاری": "overtime_request",
         "اضافه‌کاری": "overtime_request",
         "شکایت": "complaint",
-        "انتقاد": "complaint",
-        "پیشنهاد": "complaint",
+        "انتقاد": "suggestion_feedback",
+        "پیشنهاد": "suggestion_feedback",
     }
     for keyword, form_id in keywords.items():
         if keyword in normalized and form_repo.get_form(db, form_id, active_only=True):

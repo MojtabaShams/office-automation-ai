@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTheme } from "../../theme-context";
+import { toAvatarDataUrl } from "../lib/avatar-image";
 import { useAuth } from "../auth-context";
 import { formatJalali } from "../lib/jalali";
 
@@ -31,36 +32,6 @@ function formatDateTime(value: string | null, mounted: boolean) {
   if (Number.isNaN(date.getTime())) return "—";
   const time = date.toLocaleTimeString("fa-IR", { hour: "2-digit", minute: "2-digit" });
   return `${formatJalali(date)} - ${time}`;
-}
-
-/** Resizes the picked picture to a 256px square JPEG data URL. */
-function toAvatarDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("خواندن تصویر ناموفق بود."));
-    reader.onload = () => {
-      const image = new Image();
-      image.onerror = () => reject(new Error("فایل انتخاب‌شده تصویر معتبری نیست."));
-      image.onload = () => {
-        const size = 256;
-        const canvas = document.createElement("canvas");
-        canvas.width = size;
-        canvas.height = size;
-        const context = canvas.getContext("2d");
-        if (!context) {
-          reject(new Error("پردازش تصویر در این مرورگر ممکن نیست."));
-          return;
-        }
-        const side = Math.min(image.width, image.height);
-        const sx = (image.width - side) / 2;
-        const sy = (image.height - side) / 2;
-        context.drawImage(image, sx, sy, side, side, 0, 0, size, size);
-        resolve(canvas.toDataURL("image/jpeg", 0.82));
-      };
-      image.src = String(reader.result);
-    };
-    reader.readAsDataURL(file);
-  });
 }
 
 function ProfileRow({

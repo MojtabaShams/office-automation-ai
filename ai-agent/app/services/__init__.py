@@ -14,6 +14,7 @@ __all__ = [
     "gateway_service",
     "knowledge_service",
     "memory_service",
+    "organization_service",
     "role_service",
     "submission_service",
     "system_forms",

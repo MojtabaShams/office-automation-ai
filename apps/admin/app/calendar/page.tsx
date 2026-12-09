@@ -37,7 +37,7 @@ const EVENT_TYPES: {
   color: string;
   darkColor: string;
 }[] = [
-  { id: "task", label: "وظایف کارمندان", color: "#16a36a", darkColor: "#34d399" },
+  { id: "task", label: "وظایف کاربران", color: "#16a36a", darkColor: "#34d399" },
   { id: "system", label: "رویدادهای سیستم", color: "#d99a16", darkColor: "#fbbf24" },
   { id: "public-request", label: "درخواست‌های مردمی", color: "#3979b8", darkColor: "#60a5fa" },
 ];
@@ -212,7 +212,7 @@ function EventDetailsModal({
                 {event.description || "توضیحی ثبت نشده است."}
               </p>
               <div className={`mt-3 grid gap-2 border-t border-current/10 pt-3 text-[0.68rem] sm:grid-cols-2 ${t.sub}`}>
-                <p>از طرف: {creator?.fullName ?? "کارمند"}</p>
+                <p>از طرف: {creator?.fullName ?? "کاربر"}</p>
                 <p className="flex items-center gap-1">
                   <UsersRound className="h-3.5 w-3.5" />
                   برای: {recipients.length ? recipients.join("، ") : "همه"}
@@ -410,7 +410,7 @@ export default function CalendarPage() {
       return;
     }
     if (recipientIds.length === 0) {
-      setFormError("حداقل یک کارمند را برای این وظیفه انتخاب کنید.");
+      setFormError("حداقل یک کاربر را برای این وظیفه انتخاب کنید.");
       return;
     }
     if (!currentUser) {
@@ -479,7 +479,7 @@ export default function CalendarPage() {
           <CalendarDays className="h-7 w-7 text-[#15554f]" />
           <div>
             <h1 className="text-xl font-black">تقویم کاری</h1>
-            <p className={`mt-0.5 text-xs ${t.sub}`}>برنامه‌ی کارمندان و رویدادهای سازمان</p>
+            <p className={`mt-0.5 text-xs ${t.sub}`}>برنامه‌ی کاربران و رویدادهای سازمان</p>
           </div>
         </div>
       </div>
@@ -699,7 +699,7 @@ export default function CalendarPage() {
               </div>
               <div className="relative sm:col-span-2">
                 <label className={`mb-1.5 block text-xs font-medium ${t.sub}`}>
-                  برای چه کارمندانی است؟
+                  برای چه کاربرانی است؟
                 </label>
                 <button
                   type="button"
@@ -714,7 +714,7 @@ export default function CalendarPage() {
                           .filter((employee) => recipientIds.includes(employee.id))
                           .map((employee) => employee.fullName)
                           .join("، ")
-                      : "انتخاب کارمندان"}
+                      : "انتخاب کاربران"}
                   </span>
                   {recipientIds.length > 0 && (
                     <span className="shrink-0 rounded-full bg-[#15554f]/15 px-2 py-0.5 text-[0.65rem] text-[#15554f]">
@@ -730,13 +730,13 @@ export default function CalendarPage() {
                       <input
                         value={recipientQuery}
                         onChange={(event) => setRecipientQuery(event.target.value)}
-                        placeholder="جستجوی کارمند..."
+                        placeholder="جستجوی کاربر..."
                         className="min-w-0 flex-1 bg-transparent text-xs outline-none"
                       />
                       {recipientQuery && (
                         <button
                           type="button"
-                          aria-label="پاک کردن جستجوی کارمند"
+                          aria-label="پاک کردن جستجوی کاربر"
                           onClick={() => setRecipientQuery("")}
                         >
                           <X className={`h-3.5 w-3.5 ${t.sub}`} />
@@ -779,12 +779,12 @@ export default function CalendarPage() {
                       })}
                       {filteredMembers.length === 0 && (
                         <p className={`col-span-2 px-2 py-4 text-center text-xs ${t.sub}`}>
-                          کارمندی پیدا نشد.
+                          کاربری پیدا نشد.
                         </p>
                       )}
                     </div>
                     <div className={`mt-2 flex items-center justify-between border-t border-current/10 pt-2 text-[0.65rem] ${t.sub}`}>
-                      <span>{formatNumber(recipientIds.length)} کارمند انتخاب شده</span>
+                      <span>{formatNumber(recipientIds.length)} کاربر انتخاب شده</span>
                       <button
                         type="button"
                         onClick={() => setRecipientPickerOpen(false)}

@@ -25,7 +25,11 @@ def normalize_mobile(value: str) -> str:
 
 
 def normalize_national_id(value: str) -> str:
-    return re.sub(r"\D", "", to_ascii_digits(value or ""))
+    return to_ascii_digits(value or "")
+
+
+def normalize_username(value: str) -> str:
+    return (value or "").strip().lower()
 
 
 def normalize_person_name(value: str) -> str:
@@ -37,11 +41,10 @@ def is_valid_mobile(value: str) -> bool:
 
 
 def is_valid_national_id(value: str) -> bool:
-    """Iranian national ID checksum validation."""
+    """National IDs contain exactly ten digits, without separators or checksum rules."""
     code = normalize_national_id(value)
-    if not re.fullmatch(r"\d{10}", code) or len(set(code)) == 1:
-        return False
-    check = int(code[9])
-    total = sum(int(code[i]) * (10 - i) for i in range(9))
-    remainder = total % 11
-    return check == remainder if remainder < 2 else check == 11 - remainder
+    return bool(re.fullmatch(r"[0-9]{10}", code))
+
+
+def is_valid_username(value: str) -> bool:
+    return bool(re.fullmatch(r"[a-z0-9._-]{3,32}", normalize_username(value)))

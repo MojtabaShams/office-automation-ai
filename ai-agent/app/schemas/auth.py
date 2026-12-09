@@ -13,9 +13,14 @@ class RegisterRequest(APIModel):
         max_length=120,
         validation_alias=AliasChoices("full_name", "fullName", "name"),
     )
+    username: str = Field(
+        min_length=3,
+        max_length=32,
+        validation_alias=AliasChoices("username", "user_name", "userName"),
+    )
     national_id: str = Field(
         min_length=10,
-        max_length=12,
+        max_length=10,
         validation_alias=AliasChoices("national_id", "nationalId"),
     )
     mobile: str = Field(min_length=10, max_length=15)

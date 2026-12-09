@@ -291,17 +291,17 @@ export default function AdminHome() {
           </div>
         </section>
 
-        {/* کارمندان فعال امروز */}
+        {/* کاربران فعال امروز */}
         <section className={`rounded-2xl border ${t.card}`}>
           <div className={`flex items-center justify-between border-b px-4 py-3 ${t.divider}`}>
             <div className="flex items-center gap-2">
               <div className={`flex h-8 w-8 items-center justify-center rounded-xl ${t.iconWrap}`}>
                 <Users className="h-4 w-4" />
               </div>
-              <h2 className="text-sm font-bold">کارمندان فعال امروز</h2>
+              <h2 className="text-sm font-bold">کاربران فعال امروز</h2>
             </div>
             <Link
-              href="/employees"
+              href="/users"
               className={`flex items-center gap-1 text-[0.7rem] font-medium ${t.sub} hover:opacity-80`}
             >
               مشاهده همه

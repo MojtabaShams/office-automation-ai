@@ -11,7 +11,7 @@ from pydantic import AliasChoices, Field, field_validator
 
 from .common import APIModel
 
-CHAT_INTENTS = {"login", "register"}
+CHAT_INTENTS = {"login", "register", "close_form"}
 
 
 class ChatRequest(APIModel):

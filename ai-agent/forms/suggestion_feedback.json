@@ -1,0 +1,73 @@
+{
+  "id": "suggestion_feedback",
+  "title": "فرم ثبت پیشنهاد و انتقاد",
+  "description": "ثبت پیشنهاد، انتقاد یا بازخورد برای بهبود خدمات سازمان.",
+  "category": "پیشنهادها و انتقادها",
+  "submitLabel": "ثبت بازخورد",
+  "sortOrder": 45,
+  "requirements": [
+    {
+      "title": "اطلاعات موردنیاز",
+      "items": [
+        "موضوع و شرح روشن پیشنهاد یا انتقاد",
+        "نام و شماره تماس برای پیگیری (اختیاری)"
+      ]
+    },
+    {
+      "title": "مراحل",
+      "items": [
+        "ثبت بازخورد در سامانه",
+        "بررسی توسط دبیرخانه",
+        "ارجاع به واحد مربوطه و اعلام نتیجه"
+      ]
+    }
+  ],
+  "fields": [
+    {
+      "name": "feedback_type",
+      "label": "نوع بازخورد",
+      "type": "select",
+      "required": true,
+      "options": ["پیشنهاد", "انتقاد", "بازخورد"]
+    },
+    {
+      "name": "subject",
+      "label": "موضوع",
+      "type": "text",
+      "required": true,
+      "minLength": 3,
+      "maxLength": 150
+    },
+    {
+      "name": "description",
+      "label": "شرح پیشنهاد یا انتقاد",
+      "type": "textarea",
+      "required": true,
+      "minLength": 10,
+      "maxLength": 2000,
+      "placeholder": "موضوع را با جزئیات کافی شرح دهید"
+    },
+    {
+      "name": "full_name",
+      "label": "نام و نام خانوادگی",
+      "type": "text",
+      "required": false,
+      "maxLength": 80
+    },
+    {
+      "name": "mobile",
+      "label": "شماره تماس برای پیگیری",
+      "type": "tel",
+      "required": false,
+      "pattern": "^09[0-9]{9}$",
+      "placeholder": "مثال: 09121234567"
+    },
+    {
+      "name": "anonymous",
+      "label": "ارسال ناشناس",
+      "type": "checkbox",
+      "required": false,
+      "helpText": "در حالت ناشناس، هویت شما در گزارش‌ها نمایش داده نمی‌شود."
+    }
+  ]
+}

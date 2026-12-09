@@ -19,13 +19,8 @@ os.environ.setdefault("SEED_ON_STARTUP", "true")
 os.environ.setdefault("AUTO_RUN_MIGRATIONS", "true")
 
 
-def _valid_national_id(seed: int) -> str:
-    """Build a 10-digit Iranian national ID that satisfies the checksum."""
-    digits = [int(char) for char in f"{seed:09d}"[-9:]]
-    total = sum(digit * (10 - index) for index, digit in enumerate(digits))
-    remainder = total % 11
-    check = remainder if remainder < 2 else 11 - remainder
-    return "".join(str(digit) for digit in digits) + str(check)
+def _national_id(seed: int) -> str:
+    return f"{seed:010d}"[-10:]
 
 
 @pytest.fixture(scope="session")
@@ -45,7 +40,8 @@ def account() -> dict[str, str]:
     mobile_tail = f"{random.SystemRandom().randint(0, 999_999_999):09d}"
     return {
         "full_name": "کاربر آزمون",
-        "national_id": _valid_national_id(seed),
+        "username": f"test_{unique}",
+        "national_id": _national_id(seed),
         "mobile": f"09{mobile_tail}",
         "password": "Test@12345",
         "password_confirm": "Test@12345",
@@ -81,7 +77,8 @@ def employee_auth(client) -> dict:
     seed = int(unique, 16) % 1_000_000_000
     account = {
         "full_name": "کارشناس آزمون",
-        "national_id": _valid_national_id(seed),
+        "username": f"employee_{unique}",
+        "national_id": _national_id(seed),
         "mobile": f"09{random.SystemRandom().randint(0, 999_999_999):09d}",
         "password": "Test@12345",
         "password_confirm": "Test@12345",

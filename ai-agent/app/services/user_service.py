@@ -1,8 +1,7 @@
-"""Employee (admin-side user) management.
+"""Admin-side user management.
 
-Applicants register themselves through the chat; employees are created here so they can
-sign in to the admin panel. The same ``users`` table backs both, the difference is the
-assigned role.
+Applicants register themselves through the chat; administrators manage all user roles
+here. The same ``users`` table backs both applicant and staff accounts.
 """
 
 from __future__ import annotations
@@ -23,18 +22,21 @@ from app.core.text_utils import (
     normalize_national_id,
     normalize_person_name,
 )
+from app.models.organization import Organization
 from app.models.role import Role
 from app.models.user import User
-from app.repositories import role_repo, user_repo
+from app.repositories import organization_repo, role_repo, user_repo
+from app.services.avatar_service import validate_avatar_data_url
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]{2,}$")
 
 
 def admin_user_payload(user: User) -> dict[str, Any]:
-    """Shape consumed by the employees table / form (camelCase, like the UI mocks)."""
+    """Shape consumed by the admin users table and form."""
     return {
         "id": user.id,
         "fullName": user.full_name,
+        "username": user.username,
         "email": user.email or "",
         "phone": user.mobile,
         "nationalId": user.national_id,
@@ -42,6 +44,9 @@ def admin_user_payload(user: User) -> dict[str, Any]:
         "role": user.role_name,
         "roleCode": user.role,
         "accessLevelId": user.role_id or "",
+        "organizationId": user.organization_id or "",
+        "organizationName": user.organization_record.name if user.organization_record else "",
+        "avatar": user.avatar or "",
         "status": "active" if user.is_active else "inactive",
         "isActive": user.is_active,
         "hireDate": iso(user.created_at),
@@ -55,14 +60,23 @@ def list_users(
     *,
     query: str | None = None,
     role_id: str | None = None,
+    organization_id: str | None = None,
     is_active: bool | None = None,
     limit: int = 50,
     offset: int = 0,
 ) -> dict[str, Any]:
     users = user_repo.list_users(
-        db, query=query, role_id=role_id, is_active=is_active, limit=limit, offset=offset
+        db,
+        query=query,
+        role_id=role_id,
+        organization_id=organization_id,
+        is_active=is_active,
+        limit=limit,
+        offset=offset,
     )
-    total = user_repo.count_users(db, role_id=role_id, is_active=is_active)
+    total = user_repo.count_users(
+        db, role_id=role_id, organization_id=organization_id, is_active=is_active
+    )
     return {"users": [admin_user_payload(user) for user in users], "count": len(users), "total": total}
 
 
@@ -93,6 +107,24 @@ def _resolve_role(db: Session, role_id: str | None) -> Role:
     return role
 
 
+def _resolve_organization(
+    db: Session,
+    organization_id: str | None,
+    role: Role,
+    *,
+    existing_organization_id: str | None = None,
+) -> Organization:
+    target_id = organization_id or role.organization_id
+    organization = organization_repo.get_organization(db, target_id)
+    if organization is None:
+        raise NotFound("سازمان انتخاب‌شده یافت نشد.")
+    if role.organization_id != organization.id:
+        raise ValidationError("نقش انتخاب‌شده به سازمان دیگری تعلق دارد.")
+    if not organization.is_active and organization.id != existing_organization_id:
+        raise ValidationError("انتخاب سازمان غیرفعال برای کاربر جدید مجاز نیست.")
+    return organization
+
+
 def _active_super_admins(db: Session) -> int:
     return user_repo.count_users(db, role_code=SUPER_ADMIN_ROLE, is_active=True)
 
@@ -102,7 +134,7 @@ def _guard_last_super_admin(db: Session, user: User) -> None:
         raise ValidationError("حداقل یک مدیر کل فعال باید در سامانه باقی بماند.")
 
 
-def create_employee(
+def create_user(
     db: Session,
     *,
     full_name: str,
@@ -110,8 +142,10 @@ def create_employee(
     national_id: str,
     password: str,
     role_id: str,
+    organization_id: str | None = None,
     email: str | None = None,
     unit: str | None = None,
+    avatar: str | None = None,
     is_active: bool = True,
 ) -> dict[str, Any]:
     full_name = normalize_person_name(full_name)
@@ -128,8 +162,10 @@ def create_employee(
     strength_error = validate_password_strength(password)
     if strength_error:
         raise ValidationError(strength_error)
+    avatar = validate_avatar_data_url(avatar)
 
     role = _resolve_role(db, role_id)
+    organization = _resolve_organization(db, organization_id, role)
     if user_repo.get_user_by_mobile(db, mobile):
         raise Conflict("کاربری با این شماره موبایل قبلاً ثبت شده است.")
     if user_repo.get_user_by_national_id(db, national_id):
@@ -144,8 +180,10 @@ def create_employee(
         mobile=mobile,
         password_hash=hash_password(password),
         role_id=role.id,
+        organization_id=organization.id,
         email=email,
         unit=(unit or "").strip()[:120] or None,
+        avatar=avatar,
     )
     if not is_active:
         user.is_active = False
@@ -154,7 +192,7 @@ def create_employee(
     return admin_user_payload(user)
 
 
-def update_employee(
+def update_user(
     db: Session,
     user: User,
     *,
@@ -164,6 +202,8 @@ def update_employee(
     email: str | None = None,
     unit: str | None = None,
     role_id: str | None = None,
+    organization_id: str | None = None,
+    avatar: str | None = None,
     is_active: bool | None = None,
 ) -> dict[str, Any]:
     if full_name is not None:
@@ -196,11 +236,20 @@ def update_employee(
         user.email = cleaned_email
     if unit is not None:
         user.unit = unit.strip()[:120] or None
-    if role_id is not None:
-        role = _resolve_role(db, role_id)
+    if avatar is not None:
+        user.avatar = validate_avatar_data_url(avatar)
+    if role_id is not None or organization_id is not None:
+        role = _resolve_role(db, role_id or user.role_id)
+        organization = _resolve_organization(
+            db,
+            organization_id,
+            role,
+            existing_organization_id=user.organization_id,
+        )
         if role.code != SUPER_ADMIN_ROLE and user.role == SUPER_ADMIN_ROLE:
             _guard_last_super_admin(db, user)
         user.role_id = role.id
+        user.organization_id = organization.id
     if is_active is not None and is_active != user.is_active:
         if not is_active:
             _guard_last_super_admin(db, user)
@@ -227,7 +276,7 @@ def set_active(db: Session, actor: User, user: User, is_active: bool) -> dict[st
     return admin_user_payload(user)
 
 
-def delete_employee(db: Session, actor: User, user: User) -> dict[str, Any]:
+def delete_user(db: Session, actor: User, user: User) -> dict[str, Any]:
     if user.id == actor.id:
         raise ValidationError("نمی‌توانید حساب کاربری خودتان را حذف کنید.")
     _guard_last_super_admin(db, user)

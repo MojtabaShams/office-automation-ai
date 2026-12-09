@@ -90,7 +90,7 @@ export type ProcessStage = {
   escalation?: StageEscalation;
   /** @deprecated برچسب متنی قدیمی؛ پس از نرمال‌سازی فقط برای نمایش نگه داشته می‌شود. */
   assigneeRole?: string;
-  /** برچسب متنی كه قابل نگاشت به نقش/کارمند نبوده و باید در انتشار رفع شود. */
+  /** برچسب متنی که قابل نگاشت به نقش/کاربر نبوده و باید در انتشار رفع شود. */
   legacyAssigneeLabel?: string;
   /** @deprecated */
   assigneeType?: StageAssigneeType;
@@ -387,7 +387,7 @@ export const initialProcesses: ProcessDefinition[] = [
     code: "HR-021",
     title: "درخواست مرخصی استحقاقی",
     department: "منابع انسانی",
-    description: "ثبت و تأیید درخواست مرخصی مطابق مانده مرخصی کارمند.",
+    description: "ثبت و تأیید درخواست مرخصی مطابق مانده مرخصی کاربر.",
     icon: "calendar",
     status: "active",
     version: "1.0",

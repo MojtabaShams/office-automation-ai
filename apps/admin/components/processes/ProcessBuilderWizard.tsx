@@ -204,8 +204,8 @@ export default function ProcessBuilderWizard({
         if (cancelled) return;
         setOptionsError(
           err instanceof Error
-            ? `دریافت نقش‌ها و کارمندان ناموفق بود: ${err.message}`
-            : "دریافت نقش‌ها و کارمندان ناموفق بود.",
+            ? `دریافت نقش‌ها و کاربران ناموفق بود: ${err.message}`
+            : "دریافت نقش‌ها و کاربران ناموفق بود.",
         );
       }
     };
@@ -412,7 +412,7 @@ export default function ProcessBuilderWizard({
     }
     return (
       options.employees.find((employee) => employee.id === assignee.employeeId)?.fullName ??
-      "کارمند انتخاب‌نشده"
+      "کاربر انتخاب‌نشده"
     );
   };
 
@@ -568,7 +568,7 @@ export default function ProcessBuilderWizard({
           [
             { kind: "applicant", label: "متقاضی", icon: UserRound },
             { kind: "role", label: "نقش", icon: ShieldAlert },
-            { kind: "employee", label: "کارمند", icon: Users },
+            { kind: "employee", label: "کاربر", icon: Users },
           ] as const
         ).map(({ kind, label, icon: Icon }) => {
           const active = assignee.kind === kind;
@@ -634,7 +634,7 @@ export default function ProcessBuilderWizard({
           arrowClassName={`left-3 ${t.arrow}`}
           wrapperClassName="block w-full"
         >
-          <option value="">انتخاب کارمند…</option>
+          <option value="">انتخاب کاربر…</option>
           {options.employees.map((employee) => (
             <option key={employee.id} value={employee.id}>
               {employee.fullName}
@@ -870,7 +870,7 @@ export default function ProcessBuilderWizard({
             <p className={`mt-1.5 flex items-start gap-1 text-[0.65rem] ${isDarkMode ? "text-amber-400" : "text-amber-700"}`}>
               <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
               برچسب قدیمی «{selectedStage.legacyAssigneeLabel}» قابل تبدیل خودکار نبود؛
-              نقش یا کارمند درست را انتخاب کنید.
+              نقش یا کاربر درست را انتخاب کنید.
             </p>
           )}
           {optionsError && (

@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.permissions import DEFAULT_ROLES
+from app.repositories import organization_repo
 from app.models.role import Role, RolePermission
 from app.models.user import User
 
@@ -18,8 +19,11 @@ def get_role_by_code(db: Session, code: str) -> Role | None:
     return db.scalar(select(Role).where(func.lower(Role.code) == code.strip().lower()))
 
 
-def list_roles(db: Session) -> list[Role]:
-    return list(db.scalars(select(Role).order_by(Role.is_system.desc(), Role.name.asc())))
+def list_roles(db: Session, *, organization_id: str | None = None) -> list[Role]:
+    statement = select(Role)
+    if organization_id:
+        statement = statement.where(Role.organization_id == organization_id)
+    return list(db.scalars(statement.order_by(Role.is_system.desc(), Role.name.asc())))
 
 
 def create_role(
@@ -27,11 +31,18 @@ def create_role(
     *,
     code: str,
     name: str,
+    organization_id: str,
     description: str | None = None,
     is_system: bool = False,
     pairs: Iterable[tuple[str, str]] = (),
 ) -> Role:
-    role = Role(code=code, name=name, description=description, is_system=is_system)
+    role = Role(
+        code=code,
+        name=name,
+        organization_id=organization_id,
+        description=description,
+        is_system=is_system,
+    )
     role.permissions = [RolePermission(resource=resource, action=action) for resource, action in pairs]
     db.add(role)
     db.commit()
@@ -76,6 +87,7 @@ def count_users(db: Session, role_id: str) -> int:
 def ensure_default_roles(db: Session) -> list[Role]:
     """Create the system roles that are missing (idempotent, never overwrites edits)."""
     created: list[Role] = []
+    organization = organization_repo.ensure_default_organization(db)
     for definition in DEFAULT_ROLES:
         existing = get_role_by_code(db, definition["code"])
         if existing is not None:
@@ -86,6 +98,7 @@ def ensure_default_roles(db: Session) -> list[Role]:
                 db,
                 code=definition["code"],
                 name=definition["name"],
+                organization_id=organization.id,
                 description=definition["description"],
                 is_system=definition["is_system"],
                 pairs=definition["grants"],

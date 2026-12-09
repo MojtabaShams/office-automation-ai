@@ -10,7 +10,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.services import form_prefill_service, intent_service, knowledge_service
+from app.services import form_prefill_service, intent_service
 
 from . import activity
 from .confirmation import looks_like_greeting
@@ -18,6 +18,7 @@ from .ensemble import run_ensemble
 from .graph import build_graph
 from .llm import get_llm
 from .prompts import ANONYMOUS_PROMPT
+from .search_sources import retrieve_sources
 from .scope import is_out_of_scope
 from .tools import set_context
 
@@ -101,6 +102,8 @@ def run_agent(
         "stepper_process_id": None,
         "tool_iterations": 0,
         "citations": [],
+        "internal_search_status": "ok",
+        "web_search_status": "not_requested",
         "answer_model": None,
         "ensemble_trace": None,
         "used_judge": False,
@@ -218,31 +221,43 @@ def answer_anonymous(db: Session, message: str) -> tuple[str, list[dict]]:
             [],
         )
 
-    try:
-        context, citations, chunks = knowledge_service.search_context(db, message)
-    except Exception as exc:
-        logger.warning("Anonymous retrieval failed: %s", exc)
-        context, citations, chunks = "", [], []
-
-    content = _answer_with_llm(ANONYMOUS_PROMPT.format(context=context or "—"), message)
+    sources = retrieve_sources(db, message)
+    content = _answer_with_llm(
+        ANONYMOUS_PROMPT.format(
+            context=sources.context or "—",
+            internal_search_status=sources.internal_status,
+            web_search_status=sources.web_status,
+        ),
+        message,
+    )
     if content:
         references = {int(number) for number in re.findall(r"\[(\d+)\]", content)}
         return content, [
-            citation
-            for index, citation in enumerate(citations, start=1)
-            if index in references
+            {**citation, "reference": citation.get("reference", index)}
+            for index, citation in enumerate(sources.citations, start=1)
+            if int(citation.get("reference", index)) in references
         ]
 
-    if chunks:
-        excerpt = chunks[0].content[:500]
-        citations = citations[:1]
-        citations = citations[:1]
+    if sources.citations:
+        excerpt = sources.context.split("[1]", 1)[-1].strip()[:500].strip()
         return (
-            f"{excerpt}\n\nبرای ثبت درخواست یا مشاهده فرم‌ها، لطفاً وارد حساب کاربری خود شوید.",
-            citations,
+            f"{excerpt} [1]\n\nبرای ثبت درخواست یا مشاهده فرم‌ها، لطفاً وارد حساب کاربری خود شوید.",
+            sources.citations[:1],
+        )
+    if sources.web_status == "unavailable":
+        return (
+            "اطلاعات داخلی مرتبطی پیدا نشد و جستجوی وب موقتاً در دسترس نیست. "
+            "برای ثبت درخواست یا مشاهده فرم‌ها وارد حساب کاربری شوید.",
+            [],
+        )
+    if sources.web_status == "disabled":
+        return (
+            "اطلاعات داخلی مرتبطی پیدا نکردم و جستجوی وب در این محیط فعال نیست. "
+            "برای ثبت درخواست یا مشاهده فرم‌ها وارد حساب کاربری شوید.",
+            [],
         )
     return (
         "برای ثبت درخواست یا مشاهده فرم‌ها ابتدا وارد حساب کاربری خود شوید. "
         "اگر سؤال عمومی دارید، آن را بپرسید تا راهنمایی‌تان کنم.",
-        citations,
+        sources.citations,
     )

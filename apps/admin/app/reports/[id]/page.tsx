@@ -36,7 +36,7 @@ import { formatJalali } from "../../lib/jalali";
 
 const reportMeta: Record<string, { title: string; icon: React.ElementType; color: string }> = {
   requests: { title: "آمار درخواست‌ها", icon: ClipboardList, color: "#15554f" },
-  employees: { title: "عملکرد کارمندان", icon: Users, color: "#3b82f6" },
+  employees: { title: "عملکرد کاربران", icon: Users, color: "#3b82f6" },
   processes: { title: "وضعیت پروسه‌ها", icon: Workflow, color: "#8b5cf6" },
   messages: { title: "پیام‌های روزانه", icon: MessageSquare, color: "#f59e0b" },
 };

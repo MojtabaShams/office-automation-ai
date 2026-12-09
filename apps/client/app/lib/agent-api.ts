@@ -48,6 +48,7 @@ export type AgentForm = {
 export type AgentUser = {
   id: string;
   full_name: string;
+  username: string;
   national_id: string;
   mobile: string;
   email: string;
@@ -74,8 +75,12 @@ export function isAdminRole(user: AgentUser | null): boolean {
 }
 
 export type Citation = {
+  reference?: number;
+  source_type?: "internal_knowledge" | "internal_record" | "web" | string;
   title: string;
   source: string;
+  url?: string;
+  record_id?: string;
   score?: number;
   snippet?: string;
 };
@@ -197,6 +202,8 @@ export type ChatResponse = {
     fields: Record<string, string | number>;
   };
 };
+
+export type ChatIntent = "login" | "register" | "close_form";
 
 export type AgentAttachment = {
   id: string;
@@ -356,7 +363,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export async function postChat(
   message: string,
-  intent?: "login" | "register",
+  intent?: ChatIntent,
   sessionId?: string,
   attachmentIds: string[] = [],
 ): Promise<ChatResponse> {
@@ -373,7 +380,7 @@ export async function postChat(
 
 export async function streamChat(
   message: string,
-  intent: "login" | "register" | undefined,
+  intent: ChatIntent | undefined,
   sessionId: string | undefined,
   onActivity: (activity: AgentActivity) => void,
   attachmentIds: string[] = [],
@@ -455,6 +462,7 @@ export async function postLogin(mobile: string, password: string) {
 
 export async function postRegister(body: {
   full_name: string;
+  username: string;
   national_id: string;
   mobile: string;
   password: string;

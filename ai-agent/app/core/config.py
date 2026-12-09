@@ -10,7 +10,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parents[2]  # ai-agent/
@@ -99,8 +99,8 @@ class Settings(BaseSettings):
     # Optional public context for the advisor (never used as process data).
     WEB_SEARCH_ENABLED: bool = False
     TAVILY_API_KEY: str = ""
-    WEB_SEARCH_MAX_RESULTS: int = 4
-    WEB_SEARCH_TIMEOUT_SECONDS: float = 6.0
+    WEB_SEARCH_MAX_RESULTS: int = Field(default=4, ge=1, le=10)
+    WEB_SEARCH_TIMEOUT_SECONDS: float = Field(default=6.0, gt=0, le=30)
 
     # ----------------------------------------------------------- embeddings
     EMBEDDING_PROVIDER: Literal["hashing", "openai"] = "hashing"

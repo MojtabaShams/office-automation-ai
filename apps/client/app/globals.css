@@ -63,6 +63,30 @@
   }
 }
 
+@layer utilities {
+  .safe-top-header {
+    padding-top: calc(3.5rem + env(safe-area-inset-top));
+  }
+
+  .safe-top-control {
+    top: max(0.75rem, env(safe-area-inset-top));
+  }
+
+  .safe-top-sidebar {
+    padding-top: calc(3.5rem + env(safe-area-inset-top));
+  }
+
+  @media (min-width: 768px) {
+    .safe-top-header {
+      padding-top: 0;
+    }
+
+    .safe-top-sidebar {
+      padding-top: 1rem;
+    }
+  }
+}
+
 ::-webkit-scrollbar { width: 6px; }
 ::-webkit-scrollbar-thumb { background: rgba(40, 68, 61, 0.32); border-radius: 9999px; }
 .theme-dark ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.2); }

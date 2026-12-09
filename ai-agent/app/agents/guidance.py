@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session
 from app.models.user import User
 from app.services import process_flow_service
 
-from . import activity, web_search
+from . import activity
 
 logger = logging.getLogger(__name__)
 
@@ -135,11 +135,6 @@ def _overview_text(payload: dict) -> str:
     if steps:
         lines.append(f"این فرایند {len(steps)} مرحله دارد.")
 
-    general = web_search.search_text(f"{payload.get('title')} {payload.get('department') or ''}")
-    if general:
-        lines.append("")
-        lines.append(general)
-
     lines.append("")
     lines.append("آیا مراحل این فرایند را برایتان توضیح بدهم؟")
     return "\n".join(lines)
@@ -210,14 +205,31 @@ def _forms_text(payload: dict) -> str:
 def _stepper_reply(payload: dict) -> str:
     steps = [step for step in _as_list(payload.get("steps")) if step.get("collectsInput")]
     forms = sum(len(_as_list(step.get("forms"))) for step in steps)
-    reply = (
+    return (
         f"فرایند «{payload.get('title')}» را باز کردم: {len(steps)} مرحله و {forms} فرم. "
-        "فرم‌ها را با راهنمای هر مرحله پر کنید و در پایان ثبت کنید."
+        "فرم‌ها را با راهنمای هر مرحله پر کنید و در پایان ثبت کنید.\n"
+        "منبع: فرایند منتشرشده در پایگاه داخلی [1]"
     )
-    general = web_search.search_text(f"{payload.get('title')} مدارک لازم")
-    if general:
-        reply += f"\n\n{general}"
-    return reply
+
+
+def _process_citation(payload: dict) -> list[dict]:
+    return [
+        {
+            "reference": 1,
+            "source_type": "internal_record",
+            "title": str(payload.get("title") or "فرایند منتشرشده"),
+            "source": "فرایند منتشرشده در پایگاه داخلی",
+            "record_id": str(payload.get("process_id") or ""),
+        }
+    ]
+
+
+def _with_process_source(reply: str) -> str:
+    source = "منبع: فرایند منتشرشده در پایگاه داخلی [1]"
+    question = "\n\nآیا"
+    if question in reply:
+        return reply.replace(question, f"\n{source}{question}", 1)
+    return f"{reply}\n{source}"
 
 
 # ------------------------------------------------------------------- turn steps
@@ -239,7 +251,8 @@ def start(db: Session, process_id: str, user: User | None = None) -> dict | None
     if payload is None:
         return None
     return {
-        "reply": _overview_text(payload),
+        "reply": _with_process_source(_overview_text(payload)),
+        "citations": _process_citation(payload),
         "pending_process_id": payload["process_id"],
         "guidance_stage": STAGE_OVERVIEW,
         "pending_form_id": None,
@@ -252,7 +265,8 @@ def show_steps(db: Session, process_id: str, user: User | None = None) -> dict |
     if payload is None:
         return None
     return {
-        "reply": _steps_text(payload),
+        "reply": _with_process_source(_steps_text(payload)),
+        "citations": _process_citation(payload),
         "pending_process_id": payload["process_id"],
         "guidance_stage": STAGE_STEPS,
         "pending_form_id": None,
@@ -265,7 +279,8 @@ def show_forms(db: Session, process_id: str, user: User | None = None) -> dict |
     if payload is None:
         return None
     return {
-        "reply": _forms_text(payload),
+        "reply": _with_process_source(_forms_text(payload)),
+        "citations": _process_citation(payload),
         "pending_process_id": payload["process_id"],
         "guidance_stage": STAGE_FORMS,
         "pending_form_id": None,
@@ -280,6 +295,7 @@ def open_stepper(db: Session, process_id: str, user: User | None = None) -> dict
         return None
     return {
         "reply": _stepper_reply(payload),
+        "citations": _process_citation(payload),
         "stepper": payload,
         "pending_process_id": payload["process_id"],
         "guidance_stage": STAGE_STEPPER,

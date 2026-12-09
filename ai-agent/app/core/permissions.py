@@ -16,7 +16,8 @@ from typing import Any, Iterable
 
 RESOURCE_LABELS: dict[str, str] = {
     "admin_panel": "پنل مدیریت",
-    "employees": "کارمندان",
+    "employees": "کاربران",
+    "organizations": "سازمان‌ها",
     "roles": "نقش‌ها و دسترسی‌ها",
     "forms": "فرم‌ها",
     "processes": "پروسه‌ها",
@@ -40,6 +41,7 @@ ACTION_LABELS: dict[str, str] = {
 RESOURCE_ACTIONS: dict[str, tuple[str, ...]] = {
     "admin_panel": ("view",),
     "employees": ("view", "create", "update", "delete"),
+    "organizations": ("view", "create", "update", "delete"),
     "roles": ("view", "create", "update", "delete"),
     "forms": ("view", "create", "update", "delete", "publish"),
     "processes": ("view", "create", "update", "delete"),
@@ -66,6 +68,7 @@ ADMIN_ROLE_CODES = frozenset({SUPER_ADMIN_ROLE, "admin", EMPLOYEE_ROLE})
 _EMPLOYEE_GRANTS: tuple[tuple[str, str], ...] = (
     ("admin_panel", "view"),
     ("employees", "view"),
+    ("organizations", "view"),
     ("roles", "view"),
     # Employees author the forms and processes applicants are guided through.
     ("forms", "view"),

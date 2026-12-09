@@ -212,6 +212,28 @@ def handle_chat(
         else None
     )
 
+    if intent == "close_form":
+        reply = (
+            "باشه، پنل بسته شد. بستن پنل وضعیت درخواست‌های ثبت‌شده را تغییر نمی‌دهد. "
+            "برای درخواست دیگری چه کمکی از دستم برمی‌آید؟"
+        )
+        if session is not None:
+            session_repo.add_message(
+                db, session, role="user", content=message, intent="form_closed"
+            )
+            session_repo.set_pending_form(db, session, None)
+            session_repo.set_guidance(db, session, process_id=None, stage=None)
+            session_repo.add_message(
+                db, session, role="assistant", content=reply, intent="form_closed"
+            )
+        return ChatOutcome(
+            status="ok",
+            message=reply,
+            user=public_user(user) if user else None,
+            session_id=session.id if session else None,
+            intent="form_closed",
+        )
+
     # Explicit auth intents expressed in natural language (e.g. "میخوام وارد حسابم شوم").
     detected_auth = intent_service.detect_intent(message)
     if detected_auth == "auth_login":

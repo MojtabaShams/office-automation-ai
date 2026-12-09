@@ -24,7 +24,7 @@ def test_anonymous_greeting_and_time_question_skip_retrieval(
     def fail_if_retrieved(*_args, **_kwargs):
         raise AssertionError("out-of-scope turns must not retrieve knowledge")
 
-    monkeypatch.setattr(runner.knowledge_service, "search_context", fail_if_retrieved)
+    monkeypatch.setattr(runner, "retrieve_sources", fail_if_retrieved)
 
     greeting, greeting_citations = runner.answer_anonymous(None, "سلام")
     time_answer, time_citations = runner.answer_anonymous(None, "ساعت چنده")

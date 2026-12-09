@@ -17,21 +17,27 @@ def create_user(
     db: Session,
     *,
     full_name: str,
+    username: str | None = None,
     national_id: str,
     mobile: str,
     password_hash: str,
     role_id: str | None = None,
+    organization_id: str | None = None,
     email: str | None = None,
     unit: str | None = None,
+    avatar: str | None = None,
 ) -> User:
     user = User(
         full_name=full_name.strip(),
+        username=(username or f"user_{mobile}").strip().lower(),
         national_id=national_id.strip(),
         mobile=mobile.strip(),
         password_hash=password_hash,
         role_id=role_id,
+        organization_id=organization_id,
         email=(email or "").strip() or None,
         unit=(unit or "").strip() or None,
+        avatar=avatar,
     )
     db.add(user)
     db.commit()
@@ -50,6 +56,10 @@ def get_user_by_mobile(db: Session, mobile: str) -> User | None:
     return db.scalar(select(User).where(User.mobile == mobile.strip()))
 
 
+def get_user_by_username(db: Session, username: str) -> User | None:
+    return db.scalar(select(User).where(func.lower(User.username) == username.strip().lower()))
+
+
 def get_user_by_national_id(db: Session, national_id: str) -> User | None:
     return db.scalar(select(User).where(User.national_id == national_id.strip()))
 
@@ -63,6 +73,7 @@ def list_users(
     *,
     query: str | None = None,
     role_id: str | None = None,
+    organization_id: str | None = None,
     is_active: bool | None = None,
     limit: int = 50,
     offset: int = 0,
@@ -73,6 +84,7 @@ def list_users(
         stmt = stmt.where(
             or_(
                 User.full_name.ilike(like),
+                User.username.ilike(like),
                 User.mobile.ilike(like),
                 User.national_id.ilike(like),
                 User.email.ilike(like),
@@ -80,6 +92,8 @@ def list_users(
         )
     if role_id:
         stmt = stmt.where(User.role_id == role_id)
+    if organization_id:
+        stmt = stmt.where(User.organization_id == organization_id)
     if is_active is not None:
         stmt = stmt.where(User.is_active.is_(is_active))
     return list(db.scalars(stmt.order_by(User.created_at.desc()).limit(limit).offset(offset)))
@@ -90,6 +104,7 @@ def count_users(
     *,
     role_code: str | None = None,
     role_id: str | None = None,
+    organization_id: str | None = None,
     is_active: bool | None = None,
 ) -> int:
     stmt = select(func.count()).select_from(User).where(User.is_deleted.is_(False))
@@ -97,6 +112,8 @@ def count_users(
         stmt = stmt.join(Role, User.role_id == Role.id).where(Role.code == role_code)
     if role_id:
         stmt = stmt.where(User.role_id == role_id)
+    if organization_id:
+        stmt = stmt.where(User.organization_id == organization_id)
     if is_active is not None:
         stmt = stmt.where(User.is_active.is_(is_active))
     return int(db.scalar(stmt) or 0)

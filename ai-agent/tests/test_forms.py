@@ -110,13 +110,17 @@ def test_builtin_auth_forms() -> None:
 
     assert login and login["form_id"] == "login"
     assert register and register["form_id"] == "register"
-    assert {field["name"] for field in register["fields"]} >= {
+    assert [field["name"] for field in register["fields"][:3]] == [
         "full_name",
+        "username",
         "national_id",
-        "mobile",
-        "password",
-        "password_confirm",
-    }
+    ]
+    username = next(field for field in register["fields"] if field["name"] == "username")
+    assert username["required"] is True
+    assert username["pattern"] == "^[A-Za-z0-9._-]{3,32}$"
+    national_id = next(field for field in register["fields"] if field["name"] == "national_id")
+    assert national_id["pattern"] == "^[0-9]{10}$"
+    assert national_id["minLength"] == national_id["maxLength"] == 10
 
 
 def test_admin_builder_field_types_roundtrip() -> None:

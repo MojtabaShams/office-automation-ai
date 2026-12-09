@@ -28,6 +28,7 @@ APP_TABLES = (
     "knowledge_documents",
     "forms",
     "payment_gateways",
+    "organizations",
     "role_permissions",
     "roles",
     "users",

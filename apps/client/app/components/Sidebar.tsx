@@ -117,7 +117,7 @@ export default function Sidebar() {
         type="button"
         aria-label={open ? "بستن منو" : "باز کردن منو"}
         onClick={() => setOpen(!open)}
-        className={`fixed right-3 top-3 z-[60] rounded-full border p-2 md:hidden ${c.burger}`}
+        className={`fixed right-3 safe-top-control z-[60] rounded-full border p-2 md:hidden ${c.burger}`}
       >
         {open ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
       </button>
@@ -127,7 +127,7 @@ export default function Sidebar() {
       )}
 
       <aside
-        className={`fixed right-0 top-0 z-50 flex h-full w-[4.25rem] flex-col justify-between border-l px-2 pb-3 pt-14 transition-transform duration-300 md:absolute md:translate-x-0 md:py-4 ${c.aside} ${
+        className={`fixed right-0 top-0 z-50 flex h-full w-[4.25rem] flex-col justify-between border-l px-2 pb-3 safe-top-sidebar transition-transform duration-300 md:absolute md:translate-x-0 md:py-4 ${c.aside} ${
           open ? "translate-x-0" : "translate-x-full"
         }`}
       >

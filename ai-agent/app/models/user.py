@@ -12,6 +12,7 @@ from app.core.permissions import APPLICANT_ROLE, is_admin_role
 from .base import new_id, utcnow
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
+    from .organization import Organization
     from .role import Role
 
 
@@ -20,10 +21,14 @@ class User(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: new_id("u"))
     full_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    username: Mapped[str] = mapped_column(String(100), nullable=False, unique=True, index=True)
     national_id: Mapped[str] = mapped_column(String(20), nullable=False, unique=True, index=True)
     mobile: Mapped[str] = mapped_column(String(20), nullable=False, unique=True, index=True)
     email: Mapped[str | None] = mapped_column(String(200), nullable=True, unique=True)
     unit: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    organization_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("organizations.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     #: Resized avatar as a ``data:image/...;base64,`` URL (see migration 0004).
     avatar: Mapped[str | None] = mapped_column(Text, nullable=True)
     password_hash: Mapped[str] = mapped_column(String(256), nullable=False)
@@ -43,6 +48,11 @@ class User(Base):
         back_populates="users",
         lazy="joined",
         foreign_keys=[role_id],
+    )
+    organization_record: Mapped["Organization | None"] = relationship(
+        back_populates="users",
+        foreign_keys=[organization_id],
+        lazy="joined",
     )
     sessions: Mapped[list["AuthSession"]] = relationship(
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True

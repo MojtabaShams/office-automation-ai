@@ -617,7 +617,7 @@ export default function ProcessStepper({
     >
         {/* header */}
         <div className={`flex items-start justify-between gap-3 border-b px-4 py-3 ${border}`}>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-black">{payload.title}</p>
             <div className={`mt-1 flex flex-wrap items-center gap-2 text-[0.65rem] ${muted}`}>
               {payload.department ? (
@@ -636,10 +636,13 @@ export default function ProcessStepper({
           <button
             type="button"
             onClick={onClose}
+            disabled={busy}
             aria-label="بستن فرایند"
-            className={`rounded-full border p-1.5 transition-colors ${border} ${isDarkMode ? "hover:bg-white/10" : "hover:bg-[#eef2ea]"}`}
+            title={result ? "بستن" : "انصراف"}
+            className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${border} ${isDarkMode ? "hover:bg-white/10" : "hover:bg-[#eef2ea]"}`}
           >
-            <X className="h-4 w-4" />
+            <X className="h-3.5 w-3.5" />
+            {result ? "بستن" : "انصراف"}
           </button>
         </div>
 

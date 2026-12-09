@@ -32,7 +32,6 @@ from sqlalchemy.orm import Session
 from app.models.user import User
 from app.services import process_flow_service
 
-from .. import web_search
 from ..backends import DbBackend
 from . import activity
 from .base import AgentMiddleware, StateUpdates
@@ -143,11 +142,6 @@ def _overview_text(payload: dict) -> str:
     if steps:
         lines.append(f"این فرایند {len(steps)} مرحله دارد.")
 
-    general = web_search.search_text(f"{payload.get('title')} {payload.get('department') or ''}")
-    if general:
-        lines.append("")
-        lines.append(general)
-
     lines.append("")
     lines.append("آیا مراحل این فرایند را برایتان توضیح بدهم؟")
     return "\n".join(lines)
@@ -208,9 +202,6 @@ def _stepper_reply(payload: dict) -> str:
         f"فرایند «{payload.get('title')}» را باز کردم: {len(steps)} مرحله و {forms} فرم. "
         "فرم‌ها را با راهنمای هر مرحله پر کنید و در پایان ثبت کنید."
     )
-    general = web_search.search_text(f"{payload.get('title')} مدارک لازم")
-    if general:
-        reply += f"\n\n{general}"
     return reply
 
 

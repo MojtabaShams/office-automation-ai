@@ -59,7 +59,7 @@ def require_user(user: User = Depends(get_current_user)) -> User:
 def require_admin(user: User = Depends(require_user)) -> User:
     """Entry gate for the admin panel (``admin_panel:view``)."""
     if not user.is_admin:
-        raise PermissionDenied("این بخش فقط برای کارمندان و مدیران سامانه در دسترس است.")
+        raise PermissionDenied("این بخش فقط برای کاربران دارای دسترسی مدیریتی در دسترس است.")
     return user
 
 
@@ -73,4 +73,17 @@ def require_permission(resource: str, action: str) -> Callable[..., User]:
         return user
 
     dependency.__name__ = f"require_{resource}_{action}"
+    return dependency
+
+
+def require_any_permission(*permissions: tuple[str, str]) -> Callable[..., User]:
+    """Build a dependency for read access shared by related admin pages."""
+    labels = [RESOURCE_LABELS.get(resource, resource) for resource, _ in permissions]
+
+    def dependency(user: User = Depends(require_user)) -> User:
+        if not any(user.has_permission(resource, action) for resource, action in permissions):
+            raise PermissionDenied(f"برای مشاهده این اطلاعات به یکی از دسترسی‌های زیر نیاز دارید: {'، '.join(labels)}.")
+        return user
+
+    dependency.__name__ = "require_any_" + "_".join(resource for resource, _ in permissions)
     return dependency

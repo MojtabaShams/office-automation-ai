@@ -542,7 +542,7 @@ export function inactiveLinkedForms(
 
 /**
  * برچسب خوانا برای مسئول مرحله.
- * نام واقعی نقش/کارمند در صورت وجود انتخاب می‌شود؛ وگرنه برچسب عمومی نوع مسئول.
+ * نام واقعی نقش/کاربر در صورت وجود انتخاب می‌شود؛ وگرنه برچسب عمومی نوع مسئول.
  */
 export function assigneeLabelOf(
   assignee: Assignee | undefined,
@@ -554,7 +554,7 @@ export function assigneeLabelOf(
     return name || (assignee.accessLevelId ? "نقش انتخاب‌نشده" : "نقش سازمانی (انتخاب نشده)");
   }
   const name = assignee.employeeId ? lookup.employeeName?.(assignee.employeeId) : undefined;
-  return name || (assignee.employeeId ? "کارمند انتخاب‌نشده" : "کارمند (انتخاب نشده)");
+  return name || (assignee.employeeId ? "کاربر انتخاب‌نشده" : "کاربر (انتخاب نشده)");
 }
 
 export type StageOutcomeSummary = {

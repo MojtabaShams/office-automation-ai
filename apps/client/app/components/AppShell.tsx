@@ -2,6 +2,7 @@
 
 import React from "react";
 import Sidebar from "./Sidebar";
+import PwaInstallPrompt from "./PwaInstallPrompt";
 import { useTheme } from "../theme-context";
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
@@ -16,14 +17,15 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       }`}
     >
       <div
-        className={`relative h-full overflow-hidden transition-colors duration-300 ${
+        className={`relative flex h-full min-h-0 flex-col overflow-hidden transition-colors duration-300 ${
           isDarkMode ? "bg-[#122925]" : "bg-[#efede7]"
         }`}
       >
         <Sidebar />
+        <PwaInstallPrompt />
         <main
           id="app-main-scroll"
-          className={`relative h-full min-h-0 overflow-hidden px-4 pt-12 transition-colors duration-300 md:px-6 md:pr-[5.25rem] md:pt-0 ${
+          className={`relative min-h-0 flex-1 overflow-hidden px-4 safe-top-header transition-colors duration-300 md:px-6 md:pr-[5.25rem] ${
             isDarkMode ? "bg-[#122925]/90" : "bg-[#efede7]/95"
           }`}
         >

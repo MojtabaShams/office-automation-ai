@@ -3,6 +3,7 @@ from .document import FormDocument
 from .form import Form, FormField
 from .field_guideline import FieldGuideline
 from .knowledge import KnowledgeDocument
+from .organization import Organization
 from .payment_gateway import PaymentGateway
 from .process import ProcessCase, ProcessDefinitionRow, ProcessVersion
 from .report import ReportDefinition
@@ -19,6 +20,7 @@ __all__ = [
     "FormField",
     "FieldGuideline",
     "KnowledgeDocument",
+    "Organization",
     "PaymentGateway",
     "ProcessCase",
     "ProcessDefinitionRow",

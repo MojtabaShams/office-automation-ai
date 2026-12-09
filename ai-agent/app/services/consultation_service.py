@@ -482,7 +482,9 @@ def list_text(db: Session, user=None) -> str:
             item for item in processes if process_access_service.can_view_process(user, item)
         ]
     if not processes:
-        return "هیچ پروسه منتشرشده‌ای ثبت نشده است."
+        if user is not None and list_published(db):
+            return "فرایند منتشرشده‌ای برای نقش کاربری شما قابل مشاهده نیست."
+        return "هیچ فرایند منتشرشده‌ای ثبت نشده است."
     return "\n".join(
         f"- {item['id']} | {item['title']} | {item['department']} | نسخه {item['version']}"
         for item in processes

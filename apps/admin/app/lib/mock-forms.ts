@@ -161,7 +161,7 @@ const initialFormEntries = [
         type: "section",
         required: false,
         subFields: [
-          { id: "employee-name", label: "نام کارمند", type: "text", required: true, slug: "employee_name" },
+          { id: "employee-name", label: "نام کاربر", type: "text", required: true, slug: "employee_name" },
           { id: "leave-from", label: "تاریخ شروع مرخصی", type: "date", required: true, slug: "leave_from" },
           { id: "leave-to", label: "تاریخ پایان مرخصی", type: "date", required: true, slug: "leave_to" },
           { id: "leave-type", label: "نوع مرخصی", type: "radio", required: true, options: ["استحقاقی", "استعلاجی", "سایر"], slug: "leave_type" },

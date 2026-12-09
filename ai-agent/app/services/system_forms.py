@@ -42,12 +42,26 @@ def register_form() -> dict:
         "fields": [
             {"name": "full_name", "label": "نام و نام خانوادگی", "type": "text", "required": True},
             {
+                "name": "username",
+                "label": "نام کاربری",
+                "type": "text",
+                "required": True,
+                "minLength": 3,
+                "maxLength": 32,
+                "pattern": "^[A-Za-z0-9._-]{3,32}$",
+                "placeholder": "مثال: sara_ahmadi",
+                "helpText": "۳ تا ۳۲ نویسه؛ فقط حروف انگلیسی، عدد، نقطه، خط تیره یا زیرخط.",
+            },
+            {
                 "name": "national_id",
                 "label": "کد ملی",
                 "type": "text",
                 "required": True,
                 "placeholder": "۱۰ رقم",
+                "minLength": 10,
+                "maxLength": 10,
                 "pattern": "^[0-9]{10}$",
+                "helpText": "دقیقاً ۱۰ رقم فارسی یا انگلیسی، بدون فاصله یا جداکننده.",
             },
             {
                 "name": "mobile",
@@ -63,6 +77,7 @@ def register_form() -> dict:
                 "type": "password",
                 "required": True,
                 "minLength": 8,
+                "helpText": "حداقل ۸ نویسه و شامل دست‌کم یک حرف، یک عدد و یک نماد باشد.",
             },
             {
                 "name": "password_confirm",

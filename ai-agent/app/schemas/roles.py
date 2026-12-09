@@ -11,6 +11,12 @@ class RoleCreateRequest(APIModel):
     name: str = Field(min_length=2, max_length=120)
     code: str = Field(min_length=3, max_length=50, pattern=r"^[a-z][a-z0-9_]{2,49}$")
     description: str | None = Field(default=None, max_length=500)
+    organization_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=64,
+        validation_alias=AliasChoices("organization_id", "organizationId"),
+    )
     permissions: dict[str, dict[str, bool]] = Field(default_factory=dict)
 
 

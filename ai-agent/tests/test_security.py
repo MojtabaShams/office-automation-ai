@@ -41,7 +41,9 @@ def test_legacy_password_hash_is_flagged_for_rehash() -> None:
 def test_password_strength_policy() -> None:
     assert validate_password_strength("short") is not None
     assert validate_password_strength("12345678") is not None  # digits only
+    assert validate_password_strength("Password123") is not None  # missing symbol
     assert validate_password_strength("Test@12345") is None
+    assert validate_password_strength("رمزعبور۱۲۳!") is None
 
 
 def test_tokens_are_random_and_hashed() -> None:
@@ -61,8 +63,13 @@ def test_mobile_normalization_and_validation() -> None:
     assert not is_valid_mobile("0912123456")
 
 
-def test_national_id_checksum() -> None:
+def test_national_id_requires_exactly_ten_digits() -> None:
     assert normalize_national_id("۰۰۱۲۳۴۵۶۷۹") == "0012345679"
     assert is_valid_national_id("0012345679")
-    assert not is_valid_national_id("0012345678")
+    assert is_valid_national_id("۰۰۱۲۳۴۵۶۷۹")
+    assert is_valid_national_id("٠٠١٢٣٤٥٦٧٩")
+    assert is_valid_national_id("0012345678")
+    assert is_valid_national_id("0000000000")
     assert not is_valid_national_id("123")
+    assert not is_valid_national_id("12345678901")
+    assert not is_valid_national_id("001-2345679")

@@ -50,7 +50,7 @@ def _assignee_label(assignee: Any) -> str:
     if kind == "role":
         return "کارشناس واحد"
     if kind == "employee":
-        return "کارمند مسئول"
+        return "کاربر مسئول"
     return "نامشخص"
 
 

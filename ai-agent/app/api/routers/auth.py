@@ -55,6 +55,7 @@ def register(req: RegisterRequest, request: Request, db: Session = Depends(db_se
     result = auth_service.register(
         db,
         full_name=req.full_name,
+        username=req.username,
         national_id=req.national_id,
         mobile=req.mobile,
         password=req.password,

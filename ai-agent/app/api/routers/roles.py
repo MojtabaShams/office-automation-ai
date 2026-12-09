@@ -22,10 +22,11 @@ def permission_catalog(_: User = Depends(require_permission("roles", "view"))) -
 
 @router.get("")
 def list_roles(
+    organization_id: str | None = None,
     _: User = Depends(require_permission("roles", "view")),
     db: Session = Depends(db_session),
 ) -> dict:
-    roles = role_service.list_roles(db)
+    roles = role_service.list_roles(db, organization_id=organization_id)
     return ok("فهرست نقش‌ها", roles=roles, count=len(roles))
 
 
@@ -41,6 +42,7 @@ def create_role(
         code=req.code,
         description=req.description,
         permissions=req.permissions,
+        organization_id=req.organization_id,
     )
     return ok("نقش ایجاد شد.", role=role)
 

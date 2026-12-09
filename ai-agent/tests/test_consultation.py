@@ -204,14 +204,6 @@ def _unique_mobile() -> str:
     return f"09{random.SystemRandom().randint(0, 999_999_999):09d}"
 
 
-def _valid_national_id(seed: int) -> str:
-    digits = [int(char) for char in f"{seed:09d}"[-9:]]
-    total = sum(digit * (10 - index) for index, digit in enumerate(digits))
-    remainder = total % 11
-    check = remainder if remainder < 2 else 11 - remainder
-    return "".join(str(digit) for digit in digits) + str(check)
-
-
 @pytest.fixture(scope="module")
 def admin_auth(client) -> dict:
     """A super-admin account so the endpoint passes its access-level gate."""

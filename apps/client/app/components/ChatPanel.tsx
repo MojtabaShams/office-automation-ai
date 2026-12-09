@@ -4,6 +4,8 @@ import React, { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   ArrowUp,
+  Check,
+  Circle,
   Eye,
   EyeOff,
   FileText,
@@ -23,7 +25,9 @@ import {
   type AgentForm,
   type AgentUser,
   type AgentAttachment,
+  type Citation,
   type ChatResponse,
+  type ChatIntent,
   type ProcessStepperPayload,
   clearSession,
   getChatSession,
@@ -39,6 +43,11 @@ import {
   postRegister,
   saveSession,
 } from "../lib/agent-api";
+import {
+  isValidNationalId,
+  normalizeNationalIdDigits,
+  registrationPasswordChecks,
+} from "../lib/auth-validation";
 
 type UiMessage = {
   id: string;
@@ -48,6 +57,7 @@ type UiMessage = {
   attachments?: AgentAttachment[];
   /** Behind-the-scenes steps this assistant turn reported. */
   activity?: AgentActivity[];
+  citations?: Citation[];
 };
 
 /**
@@ -80,6 +90,186 @@ const suggestions = [
 
 function uid() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function safeHttpUrl(value: string): string | null {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function safeCitationHref(citation: Citation): string | null {
+  return citation.url ? safeHttpUrl(citation.url) : null;
+}
+
+function citationSourceLabel(citation: Citation): string {
+  if (citation.source_type === "web") return "وب";
+  if (citation.source_type === "internal_record") return "رکورد داخلی";
+  return "دانش داخلی";
+}
+
+function renderInlineText(text: string): React.ReactNode[] {
+  return text
+    .split(/(https?:\/\/[^\s]+|\*\*[^*\n]+\*\*|__[^_\n]+__|`[^`\n]+`|\*[^*\n]+\*)/gi)
+    .map((part, index) => {
+      if (part.startsWith("**") && part.endsWith("**")) {
+        return <strong key={`bold-${index}`}>{part.slice(2, -2)}</strong>;
+      }
+      if (part.startsWith("__") && part.endsWith("__")) {
+        return <strong key={`bold-${index}`}>{part.slice(2, -2)}</strong>;
+      }
+      if (part.startsWith("`") && part.endsWith("`")) {
+        return (
+          <code key={`code-${index}`} className="break-all rounded bg-current/10 px-1">
+            {part.slice(1, -1)}
+          </code>
+        );
+      }
+      if (part.startsWith("*") && part.endsWith("*")) {
+        return <em key={`italic-${index}`}>{part.slice(1, -1)}</em>;
+      }
+      if (!/^https?:\/\//i.test(part)) return part;
+      const trailing = part.match(/[.,!?،؛:)\]]+$/u)?.[0] ?? "";
+      const rawUrl = trailing ? part.slice(0, -trailing.length) : part;
+      const href = safeHttpUrl(rawUrl);
+      if (!href) return part;
+      return (
+        <React.Fragment key={`link-${index}`}>
+          <a href={href} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
+            {rawUrl}
+          </a>
+          {trailing}
+        </React.Fragment>
+      );
+    });
+}
+
+function isMarkdownTableRow(line: string): boolean {
+  const trimmed = line.trim();
+  return trimmed.startsWith("|") && trimmed.endsWith("|");
+}
+
+function markdownTableCells(line: string): string[] {
+  return line.trim().slice(1, -1).split("|").map((cell) => cell.trim());
+}
+
+function AssistantText({ text }: { text: string }) {
+  const lines = text.split(/\r?\n/);
+  const lineAt = (lineIndex: number) => lines[lineIndex] ?? "";
+  const blocks: React.ReactNode[] = [];
+  let index = 0;
+
+  while (index < lines.length) {
+    const line = lineAt(index);
+    if (!line.trim()) {
+      index += 1;
+      continue;
+    }
+
+    const heading = line.match(/^(#{1,3})\s+(.+)$/);
+    if (heading) {
+      const Heading = (heading[1]?.length ?? 1) === 1 ? "h2" : "h3";
+      blocks.push(
+        <Heading key={`heading-${index}`} className="min-w-0 break-words font-bold leading-6 [overflow-wrap:anywhere]">
+          {renderInlineText(heading[2] ?? "")}
+        </Heading>,
+      );
+      index += 1;
+      continue;
+    }
+
+    if (isMarkdownTableRow(line)) {
+      const rows: string[][] = [];
+      while (index < lines.length && isMarkdownTableRow(lineAt(index))) {
+        const cells = markdownTableCells(lineAt(index));
+        const separator = cells.every((cell) => /^:?-{3,}:?$/.test(cell));
+        if (!separator) rows.push(cells);
+        index += 1;
+      }
+      const header = rows[0];
+      if (header) {
+        blocks.push(
+          <div key={`table-${index}`} className="min-w-0 max-w-full overflow-x-auto">
+            <table className="w-full border-collapse text-right text-xs">
+              <thead>
+                <tr>
+                  {header.map((cell, cellIndex) => (
+                    <th key={cellIndex} className="border px-2 py-1 font-bold">
+                      {renderInlineText(cell)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.slice(1).map((row, rowIndex) => (
+                  <tr key={rowIndex}>
+                    {header.map((_, cellIndex) => (
+                      <td key={cellIndex} className="border px-2 py-1 align-top">
+                        {renderInlineText(row[cellIndex] ?? "")}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>,
+        );
+      }
+      continue;
+    }
+
+    const listItem = line.match(/^\s*(?:[-*•]\s+|\d+[.)]\s+)(.+)$/);
+    if (listItem) {
+      const ordered = /^\s*\d+[.)]\s+/.test(line);
+      const items: string[] = [];
+      while (index < lines.length) {
+        const currentLine = lineAt(index);
+        const match = currentLine.match(/^\s*(?:[-*•]\s+|\d+[.)]\s+)(.+)$/);
+        if (!match || ordered !== /^\s*\d+[.)]\s+/.test(currentLine)) break;
+        items.push(match[1] ?? "");
+        index += 1;
+      }
+      const List = ordered ? "ol" : "ul";
+      blocks.push(
+        <List
+          key={`list-${index}`}
+          className={`${ordered ? "list-decimal" : "list-disc"} space-y-0.5 pe-5`}
+        >
+          {items.map((item, itemIndex) => (
+            <li key={itemIndex}>{renderInlineText(item)}</li>
+          ))}
+        </List>,
+      );
+      continue;
+    }
+
+    const paragraph = [line];
+    index += 1;
+    while (
+      index < lines.length &&
+      lineAt(index).trim() &&
+      !/^(#{1,3})\s+/.test(lineAt(index)) &&
+      !isMarkdownTableRow(lineAt(index)) &&
+      !/^\s*(?:[-*•]\s+|\d+[.)]\s+)/.test(lineAt(index))
+    ) {
+      paragraph.push(lineAt(index));
+      index += 1;
+    }
+    blocks.push(
+      <p key={`paragraph-${index}`} className="whitespace-pre-wrap">
+        {renderInlineText(paragraph.join("\n"))}
+      </p>,
+    );
+  }
+
+  return (
+    <div className="min-w-0 max-w-full space-y-2 break-words whitespace-normal [overflow-wrap:anywhere]">
+      {blocks}
+    </div>
+  );
 }
 
 function applyFormAction(stepper: ProcessStepperPayload, action: NonNullable<ChatResponse["action"]>): ProcessStepperPayload {
@@ -118,6 +308,7 @@ function applyFormAction(stepper: ProcessStepperPayload, action: NonNullable<Cha
 /** Mirrors the server limits so the composer fails fast before uploading. */
 const MAX_ATTACHMENTS = 3;
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
+const MAX_COMPOSER_HEIGHT = 176;
 const ATTACHMENT_ACCEPT = ".pdf,.docx,.doc,.txt,.md,.png,.jpg,.jpeg,.webp";
 
 /** Tehran is UTC+3:30 all year (Iran dropped DST in 2022). */
@@ -183,7 +374,12 @@ function InlineAgentForm({
   const validate = () => {
     const errs: Record<string, string> = {};
     for (const f of form.fields) {
-      const val = (values[f.name] ?? "").trim();
+      const rawValue = values[f.name] ?? "";
+      const val = (
+        f.name === "national_id" && form.form_id === "register"
+          ? normalizeNationalIdDigits(rawValue)
+          : rawValue
+      ).trim();
       const checked = values[f.name] === "true";
 
       if (f.type === "checkbox") {
@@ -196,6 +392,28 @@ function InlineAgentForm({
         continue;
       }
       if (!val) continue;
+
+      if (form.form_id === "register" && f.name === "national_id") {
+        if (!isValidNationalId(val)) {
+          errs[f.name] = "کد ملی باید دقیقاً ۱۰ رقم فارسی یا انگلیسی باشد.";
+        }
+        continue;
+      }
+
+      if (form.form_id === "register" && f.name === "password") {
+        if (registrationPasswordChecks(rawValue).some((check) => !check.passed)) {
+          errs[f.name] =
+            "رمز عبور باید حداقل ۸ نویسه و شامل حرف، عدد و نماد باشد.";
+        }
+        continue;
+      }
+
+      if (form.form_id === "register" && f.name === "password_confirm") {
+        if (rawValue !== values.password) {
+          errs[f.name] = "تکرار رمز عبور با رمز عبور یکسان نیست.";
+        }
+        continue;
+      }
 
       if (f.type === "number") {
         const num = Number(val);
@@ -213,7 +431,7 @@ function InlineAgentForm({
         }
       }
 
-      if (f.pattern) {
+      if (f.pattern && !(form.form_id === "register" && f.name === "national_id")) {
         try {
           if (!new RegExp(f.pattern).test(val)) {
             errs[f.name] = "مقدار واردشده معتبر نیست";
@@ -255,11 +473,13 @@ function InlineAgentForm({
         <button
           type="button"
           onClick={onClose}
+          disabled={busy}
           aria-label="بستن فرم"
           title="بستن فرم"
-          className={`rounded-lg p-1 transition-colors hover:bg-black/5 ${muted}`}
+          className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[0.7rem] transition-colors hover:bg-black/5 disabled:opacity-50 ${muted}`}
         >
           <X className="h-4 w-4" />
+          بستن
         </button>
       </div>
 
@@ -393,7 +613,11 @@ function InlineAgentForm({
           ) : (
             <input
               type={f.type === "number" ? "number" : "text"}
-              inputMode={f.type === "number" ? "numeric" : undefined}
+              inputMode={
+                f.type === "number" || f.name === "national_id"
+                  ? "numeric"
+                  : undefined
+              }
               min={f.type === "number" ? f.minValue : undefined}
               max={f.type === "number" ? f.maxValue : undefined}
               minLength={f.type === "number" ? undefined : f.minLength}
@@ -427,6 +651,29 @@ function InlineAgentForm({
               {f.helpText}
             </span>
           )}
+          {form.form_id === "register" && f.name === "password" && (
+            <ul
+              aria-live="polite"
+              className="mt-1.5 space-y-1 text-[0.62rem]"
+              dir="rtl"
+            >
+              {registrationPasswordChecks(values.password ?? "").map((check) => (
+                <li
+                  key={check.key}
+                  className={`flex items-center gap-1 ${
+                    check.passed ? "text-emerald-600" : muted
+                  }`}
+                >
+                  {check.passed ? (
+                    <Check aria-hidden className="h-3 w-3" />
+                  ) : (
+                    <Circle aria-hidden className="h-2.5 w-2.5" />
+                  )}
+                  {check.label}
+                </li>
+              ))}
+            </ul>
+          )}
         </Shell>
         );
       })}
@@ -437,14 +684,29 @@ function InlineAgentForm({
         </p>
       )}
 
-      <button
-        type="submit"
-        disabled={busy}
-        className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#15554f] px-3 py-2 text-xs font-semibold text-white hover:bg-[#246b61] disabled:opacity-60"
-      >
-        {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-        {form.submit_label}
-      </button>
+      <div className="flex items-center gap-2 pt-1">
+        <button
+          type="button"
+          onClick={onClose}
+          disabled={busy}
+          className={`inline-flex shrink-0 items-center justify-center gap-1 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors disabled:opacity-50 ${
+            isDarkMode
+              ? "border-white/15 hover:bg-white/10"
+              : "border-[#d5dad4] hover:bg-[#edf0eb]"
+          }`}
+        >
+          <X className="h-3.5 w-3.5" />
+          انصراف
+        </button>
+        <button
+          type="submit"
+          disabled={busy}
+          className="inline-flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#15554f] px-3 py-2 text-xs font-semibold text-white hover:bg-[#246b61] disabled:opacity-60"
+        >
+          {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+          {form.submit_label}
+        </button>
+      </div>
 
       {form.footer_links?.map((link) => (
         <button
@@ -483,6 +745,23 @@ function ChatPanelInner() {
   const messagesScrollRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    const composer = composerRef.current;
+    if (!composer) return;
+
+    const resizeComposer = () => {
+      composer.style.height = "auto";
+      const height = Math.min(composer.scrollHeight, MAX_COMPOSER_HEIGHT);
+      composer.style.height = `${height}px`;
+      composer.style.overflowY =
+        composer.scrollHeight > MAX_COMPOSER_HEIGHT ? "auto" : "hidden";
+    };
+
+    resizeComposer();
+    window.addEventListener("resize", resizeComposer);
+    return () => window.removeEventListener("resize", resizeComposer);
+  }, [text]);
 
   useEffect(() => {
     setUser(getStoredUser());
@@ -545,6 +824,7 @@ function ChatPanelInner() {
             text: m.content,
             attachments: m.attachments ?? [],
             activity: m.activity ?? undefined,
+            citations: m.citations ?? undefined,
           }));
 
         const latestFormMessage = [...data.messages]
@@ -652,7 +932,7 @@ function ChatPanelInner() {
 
   const sendToAgent = async (
     message: string,
-    intent?: "login" | "register",
+    intent?: ChatIntent,
     attachmentIds: string[] = [],
   ) => {
     setBusy(true);
@@ -702,6 +982,7 @@ function ChatPanelInner() {
           role: "assistant",
           text: data.message,
           activity: data.activity,
+          citations: data.citations,
         });
         if (data.form && ["login", "register"].includes(data.form.form_id)) {
           setSideForm(data.form);
@@ -801,10 +1082,8 @@ function ChatPanelInner() {
     try {
       if (form.form_id === "login") {
         const data = await postLogin(values.mobile ?? "", values.password ?? "");
-        clearFormOnMessage(
-          form.form_id,
-          `خوش آمدید ${data.user.full_name} عزیز، گفتگو را از همین‌جا ادامه می‌دهیم.`,
-        );
+        setSideForm(null);
+        append({ role: "assistant", text: data.message });
         const pending = pendingAfterAuth;
         setPendingAfterAuth(null);
         applySession(data);
@@ -815,12 +1094,14 @@ function ChatPanelInner() {
       } else if (form.form_id === "register") {
         const data = await postRegister({
           full_name: values.full_name ?? "",
+          username: values.username ?? "",
           national_id: values.national_id ?? "",
           mobile: values.mobile ?? "",
           password: values.password ?? "",
           password_confirm: values.password_confirm ?? "",
         });
-        clearFormOnMessage(form.form_id, data.message);
+        setSideForm(null);
+        append({ role: "assistant", text: data.message });
         const pending = pendingAfterAuth;
         setPendingAfterAuth(null);
         applySession(data);
@@ -851,6 +1132,24 @@ function ChatPanelInner() {
     else if (action === "show_login") await sendToAgent("ورود", "login");
   };
 
+  const closeSideForm = () => {
+    if (!sideForm) return;
+    const message = `فرم «${sideForm.title}» را بستم.`;
+    setSideForm(null);
+    setFormError("");
+    setPendingAfterAuth(null);
+    append({ role: "user", text: message });
+    void sendToAgent(message, "close_form");
+  };
+
+  const closeStepper = () => {
+    if (!stepper) return;
+    const message = `فرایند «${stepper.title}» را بستم.`;
+    setStepper(null);
+    append({ role: "user", text: message });
+    void sendToAgent(message, "close_form");
+  };
+
   const handleLogout = () => {
     void postLogout();
     clearSession();
@@ -863,6 +1162,7 @@ function ChatPanelInner() {
   const inChat = messages.length > 0;
   const formPanelOpen = Boolean(stepper || sideForm);
   const fullChat = inChat && !formPanelOpen;
+  const landingPage = !inChat && !formPanelOpen;
 
   useEffect(() => {
     setMobileTab(formPanelOpen ? "form" : "chat");
@@ -871,12 +1171,46 @@ function ChatPanelInner() {
   return (
     <div
       dir="rtl"
-      className={`mx-auto h-full min-h-0 w-full overflow-hidden ${
+      className={`mx-auto min-w-0 w-full ${
+        landingPage
+          ? "relative min-h-full overflow-y-auto overscroll-contain pt-4 pb-6 sm:pt-0"
+          : "relative h-full min-h-0 overflow-hidden"
+      } ${
         formPanelOpen
-          ? "[direction:ltr] flex flex-col gap-0 px-0 py-0 xl:grid xl:grid-cols-[minmax(0,30rem)_minmax(0,1fr)] [&>*]:[direction:rtl]"
+          ? "[direction:ltr] flex flex-col gap-0 px-0 py-0 xl:grid xl:grid-cols-[minmax(0,30rem)_minmax(0,1fr)] xl:grid-rows-[auto_minmax(0,1fr)] [&>*]:[direction:rtl]"
           : `flex flex-col py-0 ${fullChat ? "max-w-none px-0" : "px-4 max-w-[36rem]"}`
       }`}
     >
+      {(inChat || formPanelOpen) && (
+        <header
+          className={`order-0 z-20 mx-auto mt-2 mb-2 flex w-[calc(100%-2rem)] max-w-[52rem] min-w-0 shrink-0 flex-col gap-2 rounded-2xl border px-4 py-3 shadow-[0_4px_14px_rgba(40,68,61,0.08)] sm:flex-row sm:items-center sm:justify-between sm:px-6 ${
+            formPanelOpen ? "xl:col-start-2 xl:row-start-1" : ""
+          } ${
+            isDarkMode
+              ? "border-white/10 bg-[#122925] text-white shadow-[0_4px_14px_rgba(0,0,0,0.16)]"
+              : "border-[#dfe4dc] bg-white text-[#28443d]"
+          }`}
+        >
+          <h1 className="min-w-0 break-words text-sm font-bold leading-6 [overflow-wrap:anywhere] sm:text-base">
+            {formPanelOpen ? "میز خدمت هوشمند" : "سلام، امروز چطوری می‌تونم کمکتون کنم؟"}
+          </h1>
+          {user && (
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs sm:shrink-0 sm:justify-end">
+              <span className="min-w-0 break-words [overflow-wrap:anywhere]">
+                وارد شده: {user.full_name}{" "}
+                <bdi dir="ltr">({user.mobile})</bdi>
+              </span>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="shrink-0 rounded-lg border border-current/20 px-3 py-1.5 font-semibold transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+              >
+                خروج
+              </button>
+            </div>
+          )}
+        </header>
+      )}
       {formPanelOpen && (
         <div
           role="tablist"
@@ -925,8 +1259,10 @@ function ChatPanelInner() {
         aria-labelledby={formPanelOpen ? "mobile-chat-tab" : undefined}
         className={`order-2 flex min-h-0 min-w-0 w-full flex-col ${
           formPanelOpen
-            ? `flex-1 xl:h-full xl:flex-none ${mobileTab === "form" ? "hidden xl:flex" : ""}`
-            : "h-full"
+            ? `flex-1 xl:col-start-2 xl:row-start-2 xl:h-full xl:flex-none ${mobileTab === "form" ? "hidden xl:flex" : ""}`
+            : inChat
+              ? "flex-1"
+              : "min-h-full"
         } ${
           fullChat ? "px-0" : "px-4"
         } ${
@@ -937,28 +1273,23 @@ function ChatPanelInner() {
               : "items-center justify-center py-1 text-center sm:justify-start"
         }`}
       >
-      <div className={inChat ? "mb-2 shrink-0 text-right" : "contents"}>
-        <>
+      {landingPage && (
+        <div className="contents">
           <div
             aria-hidden
-            className={inChat
-              ? "hidden"
-              : "mb-4 grid h-20 w-20 shrink-0 place-items-center rounded-[1.6rem] border border-white/35 bg-gradient-to-br from-[#32796d] via-[#15554f] to-[#102623] shadow-[0_12px_30px_rgba(21,85,79,0.25)] ring-4 ring-[#15554f]/[0.08]"
-            }
+            className="mb-4 grid h-20 w-20 shrink-0 place-items-center rounded-[1.6rem] border border-white/35 bg-gradient-to-br from-[#32796d] via-[#15554f] to-[#102623] shadow-[0_12px_30px_rgba(21,85,79,0.25)] ring-4 ring-[#15554f]/[0.08]"
           >
             <Sparkles
               className="h-9 w-9 text-white drop-shadow-sm"
               strokeWidth={1.6}
             />
           </div>
-          <h1 className={`mt-0.5 font-black leading-tight ${inChat ? "text-sm" : "max-w-[18rem] text-[1.35rem] leading-[1.4]"}`}>
+          <h1 className="mt-0.5 mx-auto w-full min-w-0 max-w-[18rem] break-words text-center text-[1.35rem] font-black leading-[1.4] [overflow-wrap:anywhere]">
             سلام، امروز چطوری می‌تونم کمکتون کنم؟
           </h1>
-          {!inChat && (
-            <p className={`mt-2 max-w-[16rem] text-xs leading-5 ${t.sub}`}>
-              من اینجام تا کارهای اداری‌ات رو سریع‌تر و ساده‌تر انجام بدم.
-            </p>
-          )}
+          <p className={`mt-2 max-w-[16rem] text-xs leading-5 ${t.sub}`}>
+            من اینجام تا کارهای اداری‌ات رو سریع‌تر و ساده‌تر انجام بدم.
+          </p>
           {user && (
             <button
               type="button"
@@ -968,49 +1299,39 @@ function ChatPanelInner() {
               خروج از حساب ({user.mobile})
             </button>
           )}
-        </>
-      </div>
+        </div>
+      )}
 
       {inChat && (
         <div
           ref={messagesScrollRef}
           dir="rtl"
-          className={`mb-0 min-h-0 flex-1 overflow-y-auto px-1 [scrollbar-gutter:stable] ${
-            formPanelOpen ? "pb-3" : "pb-56"
+          className={`mb-0 min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-1 [scrollbar-gutter:stable] ${
+            formPanelOpen ? "pb-3" : "pb-64"
           }`}
         >
           <div
             dir="rtl"
-            className="mx-auto flex min-h-full w-full max-w-[52rem] flex-col justify-end gap-2.5"
+            className="mx-auto flex min-h-full min-w-0 w-full max-w-[52rem] flex-col justify-end gap-2.5"
           >
-          {user && (
-            <div
-              className={`flex items-center justify-between text-[0.65rem] ${t.sub}`}
-            >
-              <span>وارد شده: {user.full_name}</span>
-              <button type="button" onClick={handleLogout} className="underline">
-                خروج
-              </button>
-            </div>
-          )}
           {messages.length === 0 && (
             <div className={`flex justify-end`}>
-              <div className={`max-w-[90%] rounded-2xl border px-3 py-2 text-right text-sm leading-6 ${t.bubbleBot}`}>
+              <div className={`min-w-0 max-w-[90%] rounded-2xl border px-3 py-2 text-right text-sm leading-6 [overflow-wrap:anywhere] ${t.bubbleBot}`}>
                 <p className="whitespace-pre-wrap">
                   سلام! آیا می‌خواهید وارد حساب کاربری خود شوید یا ثبت‌نام کنید؟
                 </p>
-                <div className="mt-2 flex gap-2">
+                <div className="mt-2 flex min-w-0 flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={() => void sendToAgent("ورود", "login")}
-                    className="rounded-lg border px-3 py-1 text-xs"
+                    className="max-w-full rounded-lg border px-3 py-1 text-xs"
                   >
                     ورود به حساب
                   </button>
                   <button
                     type="button"
                     onClick={() => void sendToAgent("ثبت‌نام", "register")}
-                    className="rounded-lg border px-3 py-1 text-xs"
+                    className="max-w-full rounded-lg border px-3 py-1 text-xs"
                   >
                     ثبت نام
                   </button>
@@ -1021,10 +1342,10 @@ function ChatPanelInner() {
           {messages.map((m) => (
             <div
               key={m.id}
-              className={`flex ${m.role === "user" ? "justify-start" : "justify-end"}`}
+              className={`flex min-w-0 max-w-full ${m.role === "user" ? "justify-start" : "justify-end"}`}
             >
               <div
-                className={`max-w-[90%] rounded-2xl border px-3 py-2 text-right text-sm leading-6 ${
+                className={`min-w-0 max-w-[90%] break-words rounded-2xl border px-3 py-2 text-right text-sm leading-6 [overflow-wrap:anywhere] ${
                   m.role === "user" ? t.bubbleUser : t.bubbleBot
                 }`}
               >
@@ -1042,23 +1363,65 @@ function ChatPanelInner() {
                   </div>
                 ) : null}
                 {m.text ? (
-                  <p className="whitespace-pre-wrap">{m.text}</p>
+                  m.role === "assistant" ? (
+                    <AssistantText text={m.text} />
+                  ) : (
+                    <p className="whitespace-pre-wrap">{m.text}</p>
+                  )
                 ) : null}
                 {m.activity?.length ? (
-                  <div className="mt-1.5 flex flex-wrap gap-1">
+                  <div className="mt-1.5 flex min-w-0 max-w-full flex-wrap gap-1">
                     {m.activity.map((step, stepIndex) => (
                       <span
                         key={`${step.key}-${stepIndex}`}
-                        className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[0.6rem] ${
+                        className={`inline-flex min-w-0 max-w-full items-start gap-1 whitespace-normal break-words rounded-md border px-1.5 py-0.5 text-[0.6rem] [overflow-wrap:anywhere] ${
                           isDarkMode
                             ? "border-white/10 bg-white/[0.03] text-white/50"
                             : "border-[#e6eae3] bg-[#f6f8f3] text-[#68766c]"
                         }`}
                       >
-                        <Sparkles className="h-2.5 w-2.5 opacity-70" />
-                        {step.label}
+                        <Sparkles className="mt-0.5 h-2.5 w-2.5 shrink-0 opacity-70" />
+                        <span className="min-w-0">{step.label}</span>
                       </span>
                     ))}
+                  </div>
+                ) : null}
+                {m.citations?.length ? (
+                  <div
+                    className={`mt-2 border-t pt-1.5 text-[0.65rem] ${
+                      isDarkMode
+                        ? "border-white/10 text-white/60"
+                        : "border-[#e6eae3] text-[#68766c]"
+                    }`}
+                    aria-label="منابع پاسخ"
+                  >
+                    <p className="mb-1 font-semibold">منابع</p>
+                    <ul className="flex flex-col gap-1">
+                      {m.citations.map((citation, index) => {
+                        const reference = citation.reference ?? index + 1;
+                        const label = `${citationSourceLabel(citation)}: ${
+                          citation.title || citation.source
+                        }`;
+                        const href = safeCitationHref(citation);
+                        return (
+                          <li key={`${reference}-${citation.source}-${citation.title}`}>
+                            <span>[{reference}] </span>
+                            {href ? (
+                              <a
+                                href={href}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="break-all underline underline-offset-2"
+                              >
+                                {label}
+                              </a>
+                            ) : (
+                              <span>{label}</span>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
                   </div>
                 ) : null}
               </div>
@@ -1097,7 +1460,7 @@ function ChatPanelInner() {
           }
           style={{ background: t.boxOuterBg }}
         >
-          {!inChat && (
+          {landingPage && (
             <div
               className={`flex items-center gap-1.5 px-2.5 py-1.5 text-[0.7rem] ${t.banner}`}
             >
@@ -1107,7 +1470,7 @@ function ChatPanelInner() {
           )}
 
           <div
-            className={`relative px-2 pb-2 pt-1 ${
+            className={`px-2 pb-2 pt-1 ${
               inChat ? "min-h-[5.25rem] rounded-[1.35rem]" : "min-h-[6.5rem] rounded-xl"
             }`}
             style={{ background: t.boxInnerBg }}
@@ -1154,6 +1517,7 @@ function ChatPanelInner() {
           <textarea
             ref={composerRef}
             value={text}
+            dir="rtl"
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {
@@ -1163,13 +1527,11 @@ function ChatPanelInner() {
             }}
             aria-label="درخواست جدید"
             placeholder="درخواستت را بنویس... (مثلاً: فرم مرخصی می‌خوام)"
-            className={`w-full resize-none bg-transparent p-2 text-right text-sm outline-none placeholder:text-current placeholder:opacity-35 ${
-              inChat ? "h-16 pb-8" : "h-24 pb-9"
-            }`}
+            className="min-h-12 max-h-44 w-full resize-none overflow-hidden bg-transparent p-2 text-right text-sm leading-6 outline-none transition-[height] duration-150 ease-out placeholder:text-current placeholder:opacity-35"
             disabled={busy}
           />
 
-          <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between">
+          <div className="mt-2 flex items-center justify-between gap-2 border-t border-current/10 pt-2">
             <div className="flex items-center gap-1.5">
               <input
                 ref={fileInputRef}
@@ -1217,7 +1579,7 @@ function ChatPanelInner() {
         </div>
       </div>
 
-      {!inChat && (
+      {landingPage && (
         <div className="mt-3 grid w-full grid-cols-1 gap-2 sm:grid-cols-3">
           {suggestions.map(({ icon: Icon, title, desc }) => (
             <button
@@ -1242,7 +1604,7 @@ function ChatPanelInner() {
           id="mobile-form-panel"
           role="tabpanel"
           aria-labelledby="mobile-form-tab"
-          className={`order-1 flex min-h-0 min-w-0 w-full flex-1 items-stretch overflow-hidden xl:h-full xl:flex-none ${
+          className={`order-1 flex min-h-0 min-w-0 w-full flex-1 items-stretch overflow-hidden xl:col-start-1 xl:row-start-1 xl:row-span-2 xl:my-2 xl:flex-none ${
             mobileTab === "chat" ? "hidden xl:flex" : ""
           }`}
           aria-label="پنل فرم و فرآیند"
@@ -1251,7 +1613,7 @@ function ChatPanelInner() {
             <ProcessStepper
               payload={stepper}
               sessionId={sessionId}
-              onClose={() => setStepper(null)}
+              onClose={closeStepper}
               onSubmitted={(result) => {
                 setFormError("");
                 append({
@@ -1269,10 +1631,7 @@ function ChatPanelInner() {
                 isDarkMode={isDarkMode}
                 busy={busy}
                 error={formError}
-                onClose={() => {
-                  setSideForm(null);
-                  setFormError("");
-                }}
+                onClose={closeSideForm}
                 onSubmit={(values) => handleFormSubmit(sideForm, values)}
                 onLink={handleFormLink}
               />

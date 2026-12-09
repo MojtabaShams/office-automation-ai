@@ -16,6 +16,8 @@ class AgentState(TypedDict, total=False):
     intent: str
     query: str
     context: str
+    internal_search_status: str
+    web_search_status: str
     field_guidelines: str
     citations: list[dict]
     pending_form_id: str | None
