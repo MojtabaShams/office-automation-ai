@@ -22,6 +22,8 @@ export type ProcessFieldType =
   | "section"
   | "group"
   | "payment"
+  | "user"
+  | "employee"
   | "computed";
 export type ProcessConditionOperator =
   | "equals"

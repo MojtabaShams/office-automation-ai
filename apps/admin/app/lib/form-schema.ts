@@ -324,23 +324,79 @@ export function parseFormJson(
   };
 }
 
-/** Pretty JSON with only the canonical builder keys, in a stable order. */
+/** Pretty JSON با ساختار تمیز و مناسب هوش مصنوعی */
 export function serializeFormJson(form: FormDefinition): string {
+  const cleanField = (field: ProcessField): Record<string, unknown> => {
+    const base: Record<string, unknown> = {
+      name: field.slug || field.id,
+      label: field.label,
+      type: field.type,
+      required: Boolean(field.required),
+    };
+
+    if (field.helpText) base.helpText = field.helpText;
+    if (field.options?.length) base.options = field.options;
+    if (field.validation) base.validation = field.validation;
+    if (field.unit) base.unit = field.unit;
+    if (field.unitCategory) base.unitCategory = field.unitCategory;
+
+    // فیلد کاربر / کارمند
+    if (field.type === "user" || field.type === "employee") {
+      base.source = "employees";
+    }
+
+    // فیلد پرداخت
+    if (field.type === "payment" && field.payment) {
+      base.payment = {
+        gatewaySource: "registered", // انتخاب از درگاه‌های ثبت‌شده
+        amountSource: field.payment.amountSource ?? "fixed",
+        ...(field.payment.defaultAmount != null
+          ? { defaultAmount: field.payment.defaultAmount }
+          : {}),
+        ...(field.payment.processVariableId
+          ? { processVariableId: field.payment.processVariableId }
+          : {}),
+        ...(field.payment.amountFormula
+          ? { amountFormula: field.payment.amountFormula }
+          : {}),
+      };
+    }
+
+    // بخش / جدول تکراری
+    if (field.subFields?.length) {
+      base.subFields = field.subFields.map(cleanField);
+    }
+    if (field.type === "repeater") {
+      if (field.minRows != null) base.minRows = field.minRows;
+      if (field.maxRows != null) base.maxRows = field.maxRows;
+    }
+
+    // فایل
+    if (field.type === "file") {
+      if (field.allowedFileTypes) base.allowedFileTypes = field.allowedFileTypes;
+      if (field.maxFileSizeMb != null) base.maxFileSizeMb = field.maxFileSizeMb;
+      if (field.minFiles != null) base.minFiles = field.minFiles;
+      if (field.maxFiles != null) base.maxFiles = field.maxFiles;
+    }
+
+    return base;
+  };
+
   const ordered: Record<string, unknown> = {
-    id: form.id,
-    code: form.code,
     title: form.title,
-    description: form.description,
+    code: form.code,
+    description: form.description ?? "",
     department: form.department,
-    category: form.department,
     version: form.version,
     formType: form.formType,
     status: form.status,
     submitLabel: form.submitLabel ?? "ارسال",
-    applicantGuidance: form.applicantGuidance,
-    helpText: form.helpText ?? form.applicantGuidance,
-    rules: form.rules,
-    fields: form.fields,
+    helpText: form.helpText ?? form.applicantGuidance ?? "",
+    fields: (form.fields ?? []).map(cleanField),
+    rules: (form.rules ?? []).map((r) =>
+      typeof r === "string" ? { text: r } : { text: r.text }
+    ),
   };
+
   return JSON.stringify(ordered, null, 2);
 }
