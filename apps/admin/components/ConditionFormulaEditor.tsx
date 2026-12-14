@@ -14,8 +14,13 @@ export type ConditionOperator =
   | "notEquals"
   | "contains"
   | "isEmpty"
+  | "isNotEmpty"
   | "greaterThan"
-  | "lessThan";
+  | "lessThan"
+  | "greaterThanOrEqual"
+  | "lessThanOrEqual"
+  | "in"
+  | "notIn";
 
 export type ConditionClause = {
   variableId: string;
@@ -65,8 +70,13 @@ const OPERATOR_LABELS: Record<ConditionOperator, string> = {
   notEquals: "نابرابر است با",
   contains: "شامل می‌شود",
   isEmpty: "خالی است",
+  isNotEmpty: "خالی نیست",
   greaterThan: "بزرگ‌تر از",
   lessThan: "کوچک‌تر از",
+  greaterThanOrEqual: "بزرگ‌تر یا مساوی",
+  lessThanOrEqual: "کوچک‌تر یا مساوی",
+  in: "یکی از مقادیر",
+  notIn: "هیچ‌کدام از مقادیر",
 };
 
 const MATH_FUNCTIONS = ["sin", "cos", "tan", "sqrt", "pow", "round", "abs", "min", "max"];
@@ -338,11 +348,15 @@ function ConditionEditor({
             ))}
           </select>
 
-          {clause.operator !== "isEmpty" && (
+          {clause.operator !== "isEmpty" && clause.operator !== "isNotEmpty" && (
             <input
               value={clause.value}
               onChange={(e) => updateClause(index, { value: e.target.value })}
-              placeholder="مقدار"
+              placeholder={
+                clause.operator === "in" || clause.operator === "notIn"
+                  ? "مقادیر را با کاما جدا کنید"
+                  : "مقدار"
+              }
               className={`min-w-[6rem] flex-1 rounded-lg border px-2 py-1.5 text-xs outline-none ${t.field}`}
             />
           )}

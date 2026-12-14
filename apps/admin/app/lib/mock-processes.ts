@@ -6,17 +6,35 @@ export type { FormDefinition, FormType, FormVersionSnapshot, ValidationRule } fr
 export type ProcessStatus = "active" | "inactive" | "draft" | "archived";
 export type ProcessFieldType =
   | "text"
+  | "textarea"
   | "number"
+  | "tel"
+  | "email"
+  | "password"
   | "date"
+  | "time"
   | "file"
   | "select"
   | "radio"
+  | "checkbox"
   | "boolean"
   | "repeater"
   | "section"
+  | "group"
   | "payment"
   | "computed";
-export type ProcessConditionOperator = "equals" | "notEquals" | "contains" | "isEmpty" | "greaterThan" | "lessThan";
+export type ProcessConditionOperator =
+  | "equals"
+  | "notEquals"
+  | "contains"
+  | "isEmpty"
+  | "isNotEmpty"
+  | "greaterThan"
+  | "lessThan"
+  | "greaterThanOrEqual"
+  | "lessThanOrEqual"
+  | "in"
+  | "notIn";
 
 export type ProcessFieldCondition = {
   logic?: "and" | "or";
@@ -141,6 +159,10 @@ export type ProcessField = {
   unitCategory?: UnitCategoryId;
   slug?: string;
   condition?: ProcessFieldCondition;
+  /** شرط اجباری‌شدن (فقط در JSON؛ ویرایشگر بصری فعلاً فقط شرط نمایش را تنظیم می‌کند). */
+  requiredIf?: ProcessFieldCondition;
+  /** ترتیب نمایش صریح در والد. */
+  order?: number;
   subFields?: ProcessField[];
   minRows?: number;
   maxRows?: number;
@@ -152,6 +174,10 @@ export type ProcessField = {
   validation?: FieldValidation;
   /** متن راهنمای متقاضی که زیر فیلد نمایش داده می‌شود (L2) */
   helpText?: string;
+  /** قاعده تکمیل فیلد (راهنمای متنی) */
+  fillingRules?: string;
+  /** نمونه مقدار برای راهنمای متقاضی */
+  examples?: string;
   /** فقط type = "payment" */
   payment?: PaymentFieldConfig;
   /** فقط type = "computed" — همان فرم، فیلدهای عددی قبلی */

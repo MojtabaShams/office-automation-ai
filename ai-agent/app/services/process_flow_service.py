@@ -27,6 +27,7 @@ from app.models.process import ProcessCase, ProcessVersion
 from app.models.user import User
 from app.repositories import form_repo, submission_repo
 from app.services import form_service, intent_service, process_service, submission_service
+from app.services.formula import FormulaError, evaluate_formula
 
 logger = logging.getLogger(__name__)
 
@@ -249,9 +250,9 @@ def _validate_fields(
 
         value = values.get(name)
         if not _coerce_required(value):
-            if raw.get("required") and field_type != "boolean":
+            if raw.get("required") and field_type not in {"boolean", "checkbox"}:
                 errors.append(f"«{label}» الزامی است.")
-            elif raw.get("required") and field_type == "boolean" and value is not True:
+            elif raw.get("required") and field_type in {"boolean", "checkbox"} and value is not True:
                 errors.append(f"«{label}» باید تأیید شود.")
             continue
 
@@ -274,6 +275,59 @@ def _validate_fields(
                 errors.append(f"تعداد فایل‌های «{label}» نباید بیشتر از {max_files} باشد.")
 
 
+def _apply_computed_fields(fields: list, values: dict) -> None:
+    """Evaluate ``computed`` fields and store their values in ``values``.
+
+    Formulas may reference either the builder id or the slug; both keys are exposed to
+    the evaluator and both receive the computed result so the client and downstream
+    process rules keep resolving the value.
+    """
+    flat: list[dict] = []
+
+    def walk(items: list) -> None:
+        for raw in items:
+            if not isinstance(raw, dict):
+                continue
+            field_type = _text(raw.get("type")) or "text"
+            if field_type in {"section", "group"}:
+                walk(_as_list(raw.get("subFields")))
+            else:
+                flat.append(raw)
+
+    walk(fields)
+
+    scope: dict[str, Any] = dict(values)
+    for raw in flat:
+        field_id = _text(raw.get("id"))
+        slug = _text(raw.get("slug"))
+        name = slug or field_id
+        if not name or name not in values:
+            continue
+        if field_id:
+            scope.setdefault(field_id, values[name])
+        if slug:
+            scope.setdefault(slug, values[name])
+
+    for raw in flat:
+        if (_text(raw.get("type")) or "").lower() != "computed":
+            continue
+        field_id = _text(raw.get("id"))
+        slug = _text(raw.get("slug"))
+        name = slug or field_id
+        if not name:
+            continue
+        formula = _as_dict(raw.get("computed")).get("formula")
+        try:
+            result = evaluate_formula(formula, scope)
+        except FormulaError:
+            result = 0.0
+        values[name] = result
+        scope[name] = result
+        if field_id:
+            values.setdefault(field_id, result)
+            scope[field_id] = result
+
+
 def validate_application(step_forms: list[tuple[dict, dict]]) -> dict[str, dict]:
     """Validate every applicant-step form; returns the cleaned per-form values."""
     errors: list[str] = []
@@ -288,7 +342,9 @@ def validate_application(step_forms: list[tuple[dict, dict]]) -> dict[str, dict]
         _validate_fields(_as_list(payload.get("fields")), _as_dict(values), errors=form_errors)
         errors.extend(f"{title}: {message}" for message in form_errors)
         if len(errors) == before:
-            cleaned[str(payload.get("form_id"))] = _as_dict(values)
+            cleaned_values = _as_dict(values)
+            _apply_computed_fields(_as_list(payload.get("fields")), cleaned_values)
+            cleaned[str(payload.get("form_id"))] = cleaned_values
     if errors:
         raise ValidationError(" ".join(errors[:4]))
     return cleaned

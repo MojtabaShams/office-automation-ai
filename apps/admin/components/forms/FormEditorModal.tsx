@@ -6,12 +6,15 @@ import {
   Calculator,
   CalendarDays,
   Check,
+  Code2,
+  Copy,
   CreditCard,
   Download,
   FileText,
   Hash,
   List,
   Loader2,
+  Lock,
   Paperclip,
   Plus,
   Send,
@@ -22,6 +25,7 @@ import {
   Trash2,
   Type,
   Upload,
+  Wand2,
   X,
 } from "lucide-react";
 import { useTheme } from "../../theme-context";
@@ -55,6 +59,10 @@ import type {
   ValidationPreset,
 } from "../../app/lib/mock-processes";
 import type { PaymentGateway } from "../../app/lib/payment-gateways";
+import {
+  parseFormJson,
+  serializeFormJson,
+} from "../../app/lib/form-schema";
 import {
   VALIDATION_PRESETS,
   allowedConditionSources,
@@ -119,9 +127,17 @@ const PALETTE: {
   icon: typeof Type;
 }[] = [
   { type: "text", label: "متن", icon: Type },
+  { type: "textarea", label: "متن بلند", icon: FileText },
   { type: "number", label: "عدد", icon: Hash },
+  { type: "tel", label: "تلفن", icon: Type },
+  { type: "email", label: "ایمیل", icon: Type },
+  { type: "password", label: "گذرواژه", icon: Lock },
   { type: "date", label: "تاریخ", icon: CalendarDays },
+  { type: "time", label: "زمان", icon: CalendarDays },
   { type: "select", label: "انتخاب", icon: List },
+  { type: "radio", label: "انتخاب تک", icon: List },
+  { type: "checkbox", label: "چک‌باکس", icon: Check },
+  { type: "boolean", label: "بله/خیر", icon: Check },
   { type: "file", label: "آپلود فایل", icon: Upload },
   { type: "repeater", label: "تکرارشونده", icon: Table2 },
   { type: "computed", label: "محاسبه‌ای", icon: Calculator },
@@ -347,6 +363,83 @@ function formatBytes(size: number): string {
   return `${formatAmount(Math.round((size / (1024 * 1024)) * 10) / 10)} مگابایت`;
 }
 
+/* ------------------------------------------------- ویرایشگر JSON (دوزبانه) */
+
+const escapeHtml = (value: string): string =>
+  value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+
+/** Lightweight JSON syntax highlighter rendered behind a transparent textarea. */
+function highlightJson(text: string): string {
+  const pattern =
+    /("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|([{}\[\],])/g;
+  let output = "";
+  let last = 0;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(text)) !== null) {
+    output += escapeHtml(text.slice(last, match.index));
+    const token = match[0];
+    let color = "text-[#64748b] dark:text-white/45";
+    if (match[1]) {
+      color = match[2]
+        ? "text-[#9a6a2f] dark:text-[#e0b979]"
+        : "text-[#0f766e] dark:text-[#8bd0bf]";
+    } else if (match[3]) {
+      color = "text-[#b45309] dark:text-[#f0b86e]";
+    } else if (match[4]) {
+      color = "text-[#7c3aed] dark:text-[#c4b5fd]";
+    }
+    output += `<span class="${color}">${escapeHtml(token)}</span>`;
+    last = match.index + token.length;
+  }
+  output += escapeHtml(text.slice(last));
+  return output;
+}
+
+function JsonCodeEditor({
+  value,
+  onChange,
+  isDarkMode,
+}: {
+  value: string;
+  onChange: (text: string) => void;
+  isDarkMode: boolean;
+}) {
+  const preRef = useRef<HTMLPreElement>(null);
+  const highlighted = useMemo(() => highlightJson(value), [value]);
+  return (
+    <div
+      dir="ltr"
+      className={`relative h-full min-h-[20rem] overflow-hidden rounded-xl border font-mono ${
+        isDarkMode
+          ? "border-white/10 bg-[#0b1917]"
+          : "border-[#d5dad4] bg-[#fbfcf9]"
+      }`}
+    >
+      <pre
+        ref={preRef}
+        aria-hidden
+        className="pointer-events-none absolute inset-0 m-0 overflow-hidden whitespace-pre-wrap break-words p-3 text-[0.7rem] leading-5"
+        dangerouslySetInnerHTML={{ __html: `${highlighted}\n` }}
+      />
+      <textarea
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        onScroll={(event) => {
+          if (!preRef.current) return;
+          preRef.current.scrollTop = event.currentTarget.scrollTop;
+          preRef.current.scrollLeft = event.currentTarget.scrollLeft;
+        }}
+        spellCheck={false}
+        aria-label="ویرایشگر JSON فرم"
+        className="relative z-10 h-full min-h-[20rem] w-full resize-none overflow-auto whitespace-pre-wrap break-words bg-transparent p-3 text-[0.7rem] leading-5 text-transparent caret-[#15554f] outline-none selection:bg-[#15554f]/25"
+      />
+    </div>
+  );
+}
+
 export default function FormEditorModal({
   open,
   initial,
@@ -368,6 +461,12 @@ export default function FormEditorModal({
   const [fieldToDelete, setFieldToDelete] = useState<ProcessField | null>(null);
 
   const [validationSample, setValidationSample] = useState("");
+
+  // نمای دوزبانه: طراحی بصری ↔ ویرایشگر JSON
+  const [viewMode, setViewMode] = useState<"visual" | "json">("visual");
+  const [jsonText, setJsonText] = useState("");
+  const [jsonErrors, setJsonErrors] = useState<string[]>([]);
+  const [jsonNotice, setJsonNotice] = useState("");
 
   // اسناد مرجع (H5)
   const [documents, setDocuments] = useState<ReferenceDocument[]>([]);
@@ -401,6 +500,10 @@ export default function FormEditorModal({
     setFieldToDelete(null);
     setPanel(initial ? "none" : "meta");
     setValidationSample("");
+    setViewMode("visual");
+    setJsonText(serializeFormJson(next));
+    setJsonErrors([]);
+    setJsonNotice("");
     setDocuments(next.referenceDocuments ?? []);
     setDocsError("");
     setDocsLoading(false);
@@ -497,8 +600,50 @@ export default function FormEditorModal({
     key: K,
     value: FormDefinition[K],
   ) => {
+    const next = { ...draft, [key]: value };
     setDirty(true);
-    setDraft((c) => ({ ...c, [key]: value }));
+    setDraft(next);
+    // Visual edits are the source in visual mode; keep the JSON tab synchronized.
+    setJsonText(serializeFormJson(next));
+    setJsonNotice("");
+  };
+
+  /** Apply JSON typed in the schema view: only structurally valid JSON replaces the
+   *  visual draft.  Invalid text stays in the editor without touching the canvas. */
+  const applyJson = (text: string) => {
+    setJsonText(text);
+    setJsonNotice("");
+    const result = parseFormJson(text, draft);
+    if (!result.form) {
+      setJsonErrors(result.errors);
+      return;
+    }
+    setJsonErrors([]);
+    setDirty(true);
+    // Do not call ``update`` here: it would replace the user's raw JSON with the
+    // canonical serialization on every keystroke.
+    setDraft(result.form);
+    setJsonNotice("JSON معتبر است و روی طراحی بصری اعمال شد.");
+  };
+
+  const formatJson = () => {
+    try {
+      const value = JSON.parse(jsonText);
+      const pretty = JSON.stringify(value, null, 2);
+      setJsonText(pretty);
+      applyJson(pretty);
+    } catch {
+      setJsonErrors(["JSON نامعتبر است؛ ابتدا آن را اصلاح کنید."]);
+    }
+  };
+
+  const copyJson = async () => {
+    try {
+      await navigator.clipboard.writeText(jsonText);
+      setJsonNotice("JSON در حافظه کپی شد.");
+    } catch {
+      setJsonNotice("کپی خودکار ممکن نشد؛ متن را دستی انتخاب کنید.");
+    }
   };
 
   const patchSelected = (patch: Partial<ProcessField>) => {
@@ -738,12 +883,18 @@ export default function FormEditorModal({
   /* ------------------------------------------------------------- ذخیره‌سازی */
 
   const save = async () => {
+    if (viewMode === "json" && jsonErrors.length > 0) {
+      setErrors([
+        "JSON فعلی معتبر نیست؛ ابتدا خطاهای ویرایشگر JSON را برطرف کنید یا به طراحی بصری برگردید.",
+      ]);
+      return;
+    }
     const issues: string[] = [];
     if (!draft.title.trim()) issues.push("عنوان فرم را وارد کنید.");
     if (!/^[A-Za-z0-9-]{2,30}$/.test(draft.code.trim()))
       issues.push("کد فرم باید حروف انگلیسی، عدد یا خط تیره باشد.");
-    if (!draft.fields.some((f) => f.type === "section"))
-      issues.push("حداقل یک بخش بسازید.");
+    if (!draft.fields.length)
+      issues.push("حداقل یک فیلد یا بخش بسازید.");
     if (paymentFields.length > 1)
       issues.push(
         "هر فرم می‌تواند فقط یک فیلد پرداخت داشته باشد؛ تنظیمات پرداخت فرم از همان فیلد خوانده می‌شود.",
@@ -935,25 +1086,59 @@ export default function FormEditorModal({
   };
 
   const acceptProposalChange = (change: FormAssistantChange) => {
+    if (change.kind === "replace-form") {
+      // The agent returns an official-schema draft; load it straight into the
+      // dual-view editor.  Invalid references were already rejected upstream, so
+      // the JSON is safe to hydrate and show.
+      const next: FormDefinition = {
+        ...draft,
+        ...change.form,
+        fields: change.form.fields,
+      };
+      setDirty(true);
+      setDraft(next);
+      setJsonText(serializeFormJson(next));
+      setJsonErrors([]);
+      setJsonNotice("طرح دستیار در ویرایشگر بارگذاری شد؛ پیش از ذخیره بازبینی کنید.");
+      setSelectedId(null);
+      setPanel("none");
+      setViewMode("json");
+      setProposalDecisions((current) => ({ ...current, [change.id]: "accepted" }));
+      setAssistantError("");
+      return;
+    }
     if (change.kind === "add-field") {
-      const section = draft.fields.find(
-        (field) => field.id === change.sectionId && field.type === "section",
-      );
-      if (!section || allNodes.some((f) => f.id === change.field.id)) {
-        setAssistantError("پیشنهاد فیلد معتبر نیست یا بخش مقصد پیدا نشد.");
-        return;
+      if (change.sectionId === "") {
+        // Top-level field (no target section): append to draft.fields directly.
+        if (allNodes.some((f) => f.id === change.field.id)) {
+          setAssistantError("فیلد پیشنهادی تکراری است.");
+          return;
+        }
+        update("fields", [...draft.fields, change.field]);
+      } else {
+        const section = draft.fields.find(
+          (field) => field.id === change.sectionId && field.type === "section",
+        );
+        if (!section) {
+          setAssistantError("بخش مقصد پیدا نشد.");
+          return;
+        }
+        if (allNodes.some((f) => f.id === change.field.id)) {
+          setAssistantError("فیلد پیشنهادی تکراری است.");
+          return;
+        }
+        update(
+          "fields",
+          draft.fields.map((field) =>
+            field.id === section.id
+              ? {
+                  ...field,
+                  subFields: [...(field.subFields ?? []), change.field],
+                }
+              : field,
+          ),
+        );
       }
-      update(
-        "fields",
-        draft.fields.map((field) =>
-          field.id === section.id
-            ? {
-                ...field,
-                subFields: [...(field.subFields ?? []), change.field],
-              }
-            : field,
-        ),
-      );
     } else if (change.kind === "update-field") {
       if (!allNodes.some((f) => f.id === change.fieldId)) {
         setAssistantError("فیلد پیشنهادی برای ویرایش پیدا نشد.");
@@ -1177,12 +1362,45 @@ export default function FormEditorModal({
           placeholder="مثلاً فرم مشخصات ملک"
         />
       </label>
+      <div className="grid grid-cols-2 gap-2">
+        <label className={labelClass}>
+          واحد متولی
+          <input
+            value={draft.department}
+            onChange={(e) => update("department", e.target.value)}
+            className={`${inputClass} mt-1`}
+          />
+        </label>
+        <label className={labelClass}>
+          نسخه
+          <input
+            value={draft.version}
+            onChange={(e) => update("version", e.target.value)}
+            className={`${inputClass} mt-1`}
+            dir="ltr"
+            placeholder="1.0"
+          />
+        </label>
+      </div>
+
       <label className={labelClass}>
-        واحد متولی
+        برچسب دکمه ارسال
         <input
-          value={draft.department}
-          onChange={(e) => update("department", e.target.value)}
+          value={draft.submitLabel ?? ""}
+          onChange={(e) => update("submitLabel", e.target.value)}
           className={`${inputClass} mt-1`}
+          placeholder="ارسال"
+        />
+      </label>
+
+      <label className={labelClass}>
+        راهنمای چندخطی فرم (helpText)
+        <textarea
+          rows={2}
+          value={draft.helpText ?? ""}
+          onChange={(e) => update("helpText", e.target.value)}
+          className={`${inputClass} mt-1 resize-y`}
+          placeholder="خط‌های جداگانه برای هر نکته؛ در بالای فرم نمایش داده می‌شود."
         />
       </label>
 
@@ -1704,6 +1922,37 @@ export default function FormEditorModal({
           />
         </label>
 
+        <div className="grid grid-cols-2 gap-2">
+          <label className={labelClass}>
+            قاعده تکمیل
+            <textarea
+              rows={2}
+              value={selected.fillingRules ?? ""}
+              onChange={(e) =>
+                patchSelected({
+                  fillingRules: e.target.value.trim() ? e.target.value : undefined,
+                })
+              }
+              className={`${inputClass} mt-1 resize-y`}
+              placeholder="مثلاً با کد ملی یکسان باشد."
+            />
+          </label>
+          <label className={labelClass}>
+            نمونه مقدار
+            <textarea
+              rows={2}
+              value={selected.examples ?? ""}
+              onChange={(e) =>
+                patchSelected({
+                  examples: e.target.value.trim() ? e.target.value : undefined,
+                })
+              }
+              className={`${inputClass} mt-1 resize-y`}
+              placeholder="مثلاً ۰۰۱۲۳۴۵۶۷۸"
+            />
+          </label>
+        </div>
+
         {selected.type !== "section" && (
           <>
             <label className={labelClass}>
@@ -1744,6 +1993,25 @@ export default function FormEditorModal({
               />
               اجباری
               {isPay && <span className={hintClass}>(فیلد پرداخت همیشه اجباری است)</span>}
+            </label>
+
+            <label className={labelClass}>
+              ترتیب نمایش (اختیاری)
+              <input
+                type="number"
+                min={0}
+                value={selected.order ?? ""}
+                onChange={(e) =>
+                  patchSelected({
+                    order:
+                      e.target.value === ""
+                        ? undefined
+                        : Number(e.target.value),
+                  })
+                }
+                className={`${inputClass} mt-1`}
+                placeholder="مثلاً ۱"
+              />
             </label>
           </>
         )}
@@ -2329,6 +2597,30 @@ export default function FormEditorModal({
         <div
           className={`mb-3 flex shrink-0 flex-wrap items-center gap-2 border-b pb-3 ${t.divider}`}
         >
+          <div className={`inline-flex shrink-0 rounded-xl border p-0.5 ${t.quiet}`}>
+            <button
+              type="button"
+              onClick={() => setViewMode("visual")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs transition ${
+                viewMode === "visual"
+                  ? "bg-[#15554f] text-white"
+                  : t.muted
+              }`}
+            >
+              <FileText className="h-3.5 w-3.5" />
+              طراحی ظاهری
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("json")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs transition ${
+                viewMode === "json" ? "bg-[#15554f] text-white" : t.muted
+              }`}
+            >
+              <Code2 className="h-3.5 w-3.5" />
+              ویرایش JSON
+            </button>
+          </div>
           <button
             type="button"
             onClick={() => setPanel(panel === "meta" ? "none" : "meta")}
@@ -2369,13 +2661,15 @@ export default function FormEditorModal({
             role="alert"
             className="mb-3 shrink-0 rounded-xl border border-rose-500/25 bg-rose-500/10 p-3 text-xs text-rose-600"
           >
-            {errors.map((e) => (
+            {Array.from(new Set(errors)).map((e) => (
               <p key={e}>• {e}</p>
             ))}
           </div>
         )}
 
         <div className="flex min-h-0 flex-1 gap-3 overflow-hidden">
+          {viewMode === "visual" && (
+            <>
           {/* پالت */}
           <aside
             className={`flex w-28 shrink-0 flex-col overflow-hidden rounded-2xl border sm:w-36 ${t.card}`}
@@ -2452,6 +2746,62 @@ export default function FormEditorModal({
               </div>
             </div>
           </div>
+            </>
+          )}
+
+          {viewMode === "json" && (
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[#15554f]/20 bg-white/60 dark:bg-[#0f1f1c]">
+              <div className={`flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2 ${t.divider}`}>
+                <p className="flex items-center gap-1.5 text-xs font-bold">
+                  <Code2 className="h-3.5 w-3.5 text-[#15554f]" />
+                  طرح JSON فرم
+                </p>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={formatJson}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[0.65rem] ${t.quiet}`}
+                  >
+                    <Wand2 className="h-3 w-3" />
+                    قالب‌بندی
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void copyJson()}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[0.65rem] ${t.quiet}`}
+                  >
+                    <Copy className="h-3 w-3" />
+                    کپی
+                  </button>
+                </div>
+              </div>
+
+              {jsonErrors.length > 0 && (
+                <div className={`m-3 shrink-0 space-y-1 rounded-xl border p-2.5 text-[0.65rem] ${t.roseBox}`}>
+                  {jsonErrors.slice(0, 6).map((message) => (
+                    <p key={message}>• {message}</p>
+                  ))}
+                </div>
+              )}
+              {jsonErrors.length === 0 && jsonNotice && (
+                <p className={`mx-3 mt-3 shrink-0 rounded-lg px-2.5 py-1.5 text-[0.65rem] ${t.successBox}`}>
+                  {jsonNotice}
+                </p>
+              )}
+
+              <div className="min-h-0 flex-1 p-3">
+                <JsonCodeEditor
+                  value={jsonText}
+                  onChange={applyJson}
+                  isDarkMode={isDarkMode}
+                />
+              </div>
+              <p className={`shrink-0 border-t px-3 py-2 text-[0.62rem] ${t.muted} ${t.divider}`}>
+                پس از معتبر بودن JSON، طراحی بصری بلافاصله به‌روز می‌شود؛ متن نامعتبر
+                جایگزین طراحی فعلی نمی‌شود.
+              </p>
+            </div>
+          )}
 
           {/* کشو چپ */}
           {drawerOpen && (

@@ -44,6 +44,13 @@ export default function AssistantProposalReview({ proposals, decisions, onAccept
             return (
               <div key={change.id} className={`rounded-lg border p-2.5 text-xs ${t.card}`}>
                 <p>{change.summary}</p>
+                {change.kind === "replace-form" && (
+                  <p className={`mt-1 ${t.muted}`}>
+                    جایگزینی کامل طراحی فعلی با{" "}
+                    {change.form.fields.length.toLocaleString("fa-IR")} فیلد؛ سپس در
+                    نمای JSON قابل بازبینی است.
+                  </p>
+                )}
                 {change.kind === "update-field" && (
                   <p className={`mt-1 ${t.muted}`}>
                     «{change.before.label ?? "—"}» ← «{change.after.label ?? "بدون تغییر عنوان"}»

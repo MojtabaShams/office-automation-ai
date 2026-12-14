@@ -28,10 +28,12 @@ import Modal from "../../components/Modal";
 import FormEditorModal from "../../components/forms/FormEditorModal";
 import PaymentGatewayManagerModal from "../../components/processes/PaymentGatewayManagerModal";
 import SearchMatchText, { countSearchMatches } from "../../components/SearchMatchText";
+import { hydrateFormFields } from "../lib/form-schema";
 import type { FormDefinition, FormType } from "../lib/mock-forms";
 import type { ProcessStatus } from "../lib/mock-processes";
 import {
   archiveAdminForm,
+  formBuilderChat,
   listAdminForms,
   saveAdminForm,
   setAdminFormStatus,
@@ -235,6 +237,75 @@ export default function FormsPage() {
       setSaving(false);
     }
   };
+
+  const onRequestAssistantProposal = useCallback(
+    async (request: {
+      prompt: string;
+      files: File[];
+      currentForm: { id: string; title: string; formType: string; fields: any[]; rules: any[] };
+    }): Promise<{ id: string; summary: string; changes: any[] }[]> => {
+      const image = request.files.length > 0 ? request.files[0] : undefined;
+      const current = request.currentForm;
+      // Refinement context: send the form currently open in the editor so the agent
+      // can revise it instead of starting from scratch.
+      const currentFormContext =
+        current.fields.length > 0
+          ? `\n\nفرم فعلی که باید بازنگری شود (JSON):\n${JSON.stringify({
+              id: current.id,
+              title: current.title,
+              formType: current.formType,
+              fields: current.fields,
+              rules: current.rules,
+            })}`
+          : "";
+      const response = await formBuilderChat({
+        message: `${request.prompt}${currentFormContext}`,
+        image,
+      });
+
+      if (response.clarifying_questions && response.clarifying_questions.length > 0) {
+        throw new Error(response.clarifying_questions.join("\n"));
+      }
+
+      const formJson = response.form_json || {};
+      const { fields, unknownRefs } = hydrateFormFields(formJson.fields);
+      if (fields.length === 0) {
+        throw new Error("دستیار فرم فیلدی تولید نکرد؛ لطفاً توضیحات را تکمیل‌تر بنویسید.");
+      }
+      if (unknownRefs.size > 0) {
+        throw new Error(
+          `دستیار به فیلد ناشناخته ارجاع داده است: ${Array.from(unknownRefs).join("، ")}`,
+        );
+      }
+
+      const changes = [
+        {
+          id: `proposal-${crypto.randomUUID()}`,
+          kind: "replace-form" as const,
+          form: {
+            title: formJson.title || request.currentForm.title,
+            description: formJson.description ?? "",
+            department: formJson.department || formJson.category || "عمومی",
+            version: formJson.version || "1.0",
+            submitLabel: formJson.submitLabel || "ارسال",
+            helpText: formJson.helpText || "",
+            applicantGuidance: formJson.applicantGuidance || formJson.guidance || "",
+            fields,
+          },
+          summary: `بارگذاری کامل فرم «${formJson.title || request.currentForm.title}» در ویرایشگر`,
+        },
+      ];
+
+      return [
+        {
+          id: crypto.randomUUID(),
+          summary: "ساخت فرم از توضیحات شما",
+          changes,
+        },
+      ];
+    },
+    [],
+  );
 
   const toggleStatus = async (form: FormDefinition) => {
     if (form.status === "draft" || form.status === "archived") return;
@@ -516,6 +587,7 @@ export default function FormsPage() {
         gateways={paymentGateways}
         onClose={() => { setEditorOpen(false); setEditing(null); }}
         onSave={saveDefinition}
+        onRequestAssistantProposal={onRequestAssistantProposal}
       />
       {preview && <FormPreview form={preview} gateways={paymentGateways} onClose={() => setPreview(null)} />}
       <PaymentGatewayManagerModal

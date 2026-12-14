@@ -78,7 +78,7 @@ function validateFields(fields: ProcessField[], values: Record<string, unknown>,
     const value = values[name];
     const key = `${prefix}${name}`;
 
-    if (type === "boolean") {
+    if (type === "boolean" || type === "checkbox") {
       if (field.required && value !== true) errors[key] = `«${label}» باید تأیید شود.`;
       return;
     }
@@ -258,7 +258,7 @@ function FieldControl({
     );
   }
 
-  if (type === "boolean") {
+  if (type === "boolean" || type === "checkbox") {
     return (
       <label className="flex items-start gap-2 text-xs">
         <input
@@ -423,7 +423,7 @@ function FieldControl({
     );
   }
 
-  if (type === "select" && (field.options ?? []).length > 0) {
+  if ((type === "select" || type === "radio") && (field.options ?? []).length > 0) {
     /** Native dropdown lists ignore the closed select's classes; force readable colors. */
     const optionStyle = {
       background: isDarkMode ? "#17332f" : "#ffffff",
@@ -471,8 +471,8 @@ function FieldControl({
   }
 
   const inputType =
-    type === "number" ? "number" : type === "time" ? "time" : type === "email" ? "email" : type === "tel" ? "tel" : "text";
-  const ltr = ["number", "time", "tel", "email"].includes(type);
+    type === "number" ? "number" : type === "time" ? "time" : type === "email" ? "email" : type === "tel" ? "tel" : type === "password" ? "password" : "text";
+  const ltr = ["number", "time", "tel", "email", "password"].includes(type);
 
   return (
     <label className="block text-xs font-semibold">

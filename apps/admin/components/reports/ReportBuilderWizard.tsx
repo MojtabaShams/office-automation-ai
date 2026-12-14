@@ -314,7 +314,7 @@ export default function ReportBuilderWizard({
           role="alert"
           className="mt-3 shrink-0 rounded-xl border border-rose-500/25 bg-rose-500/10 p-3 text-xs text-rose-600"
         >
-          {errors.map((error) => (
+          {Array.from(new Set(errors)).map((error) => (
             <p key={error}>{error}</p>
           ))}
         </div>

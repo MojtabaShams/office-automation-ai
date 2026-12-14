@@ -75,6 +75,10 @@ export type FormDefinition = {
   version: string;
   updatedAt: string;
   formType: FormType;
+  /** برچسب دکمه ارسال در طرح رسمی فرم (پیش‌فرض «ارسال»). */
+  submitLabel?: string;
+  /** راهنمای چندخطی سطح فرم؛ در صورت نبود از راهنمای متقاضی استفاده می‌شود. */
+  helpText?: string;
   fields: ProcessField[];
   rules: ValidationRule[];
   applicantGuidance: string;

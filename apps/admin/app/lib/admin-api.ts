@@ -184,10 +184,11 @@ export async function adminRequest<T>(
   init: RequestInit = {},
   token: string | null | undefined = readStoredSession()?.token,
 ): Promise<T> {
+  const isFormData = init.body instanceof FormData;
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
     headers: {
-      "Content-Type": "application/json",
+      ...(isFormData ? {} : { "Content-Type": "application/json" }),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(init.headers ?? {}),
     },
@@ -705,6 +706,38 @@ export async function setAdminFormStatus(
 export async function archiveAdminForm(formId: string): Promise<void> {
   await adminRequest(`/api/admin/forms/${encodeURIComponent(formId)}`, {
     method: "DELETE",
+  });
+}
+
+// ----------------------------------------------------------- form builder (AI)
+export type FormBuilderChatRequest = {
+  message: string;
+  image?: File;
+};
+
+export type FormBuilderChatResponse = {
+  status: string;
+  message: string;
+  form_json: Record<string, unknown>;
+  validation: { errors: string[]; warnings: string[] };
+  clarifying_questions: string[];
+  saved_id: string | null;
+  raw_response: string;
+};
+
+/** Ask the Form Builder Agent to produce or refine a form definition from text
+ *  and/or an uploaded image. Returns the draft JSON plus validation messages. */
+export async function formBuilderChat(
+  input: FormBuilderChatRequest,
+): Promise<FormBuilderChatResponse> {
+  const formData = new FormData();
+  formData.append("text", input.message);
+  if (input.image) {
+    formData.append("image", input.image);
+  }
+  return adminRequest<FormBuilderChatResponse>("/api/admin/form-builder/chat", {
+    method: "POST",
+    body: formData,
   });
 }
 

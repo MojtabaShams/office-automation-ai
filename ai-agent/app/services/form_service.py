@@ -25,6 +25,7 @@ from app.models.form import Form
 from app.repositories import form_repo
 
 from . import field_rules, system_forms
+from .formula import FormulaError, evaluate_formula
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +64,8 @@ class FormDefinition:
     footer_links: list[dict] = field(default_factory=list)
     requirements: list[dict] = field(default_factory=list)
     sort_order: int = 0
+    version: str = "1.0"
+    help_text: str | None = None
 
     def to_schema(self) -> dict:
         """Canonical camelCase representation persisted in ``forms.schema_json``."""
@@ -74,6 +77,9 @@ class FormDefinition:
             "submitLabel": self.submit_label,
             "footerLinks": self.footer_links,
             "requirements": self.requirements,
+            "sortOrder": self.sort_order,
+            "version": self.version,
+            "helpText": self.help_text,
             "fields": self.fields,
         }
 
@@ -142,6 +148,7 @@ def _normalize_field(raw: dict) -> dict:
     canonical_type = {
         "radio": "select",
         "boolean": "checkbox",
+        "group": "section",
         "tel": "tel",
         "email": "email",
     }.get(field_type, field_type)
@@ -187,19 +194,23 @@ def _normalize_field(raw: dict) -> dict:
             break
 
     # Tooltips & RAG-based guidance.
-    tooltip = raw.get("tooltip") or raw.get("title")  # keep title as fallback? maybe no
-    # avoid overwriting; if title is field label? Actually tooltip separate. Let's not fallback to title.
     tooltip = raw.get("tooltip") or raw.get("toolTip")
     rag_context = raw.get("ragContext") or raw.get("rag_context") or raw.get("rag")
     guidance = raw.get("guidance") or raw.get("help") 
 
     return {
         "name": name,
+        # Original builder id/slug, kept so formulas/conditions that reference the
+        # builder-side id still resolve after normalisation renames the field.
+        "fieldId": str(raw.get("id") or raw.get("slug") or "").strip() or None,
         "label": label,
         "type": canonical_type,
         "required": bool(raw.get("required", False)),
+        "order": raw.get("order"),
         "placeholder": raw.get("placeholder"),
         "helpText": raw.get("helpText") or raw.get("help_text"),
+        "fillingRules": raw.get("fillingRules") or raw.get("filling_rules"),
+        "examples": raw.get("examples") or raw.get("example"),
         "tooltip": tooltip,
         "guidance": guidance,
         "ragContext": rag_context,
@@ -279,6 +290,11 @@ def normalize_definition(raw: dict, *, fallback_id: str | None = None) -> FormDe
         footer_links=footer_links,
         requirements=requirements,
         sort_order=int(raw.get("sortOrder") or raw.get("sort_order") or 0),
+        version=str(raw.get("version") or "1.0"),
+        help_text=(
+            str(raw.get("helpText") or raw.get("help_text") or raw.get("guidance") or "")
+            or None
+        ),
     )
 
 
@@ -291,6 +307,8 @@ def definition_from_model(form: Form) -> FormDefinition:
     schema.setdefault("description", form.description)
     schema.setdefault("footerLinks", form.footer_links or [])
     schema.setdefault("requirements", form.requirements or [])
+    schema.setdefault("sortOrder", form.sort_order)
+    schema.setdefault("version", "1.0")
     schema.setdefault("fields", [_field_to_dict(field_) for field_ in form.fields])
     try:
         return normalize_definition(schema, fallback_id=form.id)
@@ -699,11 +717,23 @@ def _as_dict(value) -> dict:
 def _walk_admin_fields(raw_fields: list) -> list[dict]:
     """Flatten sections/repeaters into their leaf fields, keeping author order."""
     leaves: list[dict] = []
-    for raw in raw_fields:
-        if not isinstance(raw, dict):
-            continue
+    ordered = [
+        (index, raw)
+        for index, raw in enumerate(raw_fields)
+        if isinstance(raw, dict)
+    ]
+    if any(isinstance(raw.get("order"), (int, float)) for _, raw in ordered):
+        ordered.sort(
+            key=lambda pair: (
+                pair[1]["order"]
+                if isinstance(pair[1].get("order"), (int, float))
+                else float("inf"),
+                pair[0],
+            )
+        )
+    for _, raw in ordered:
         field_type = str(raw.get("type") or "text").lower()
-        if field_type in {"section", "repeater"}:
+        if field_type in {"section", "group", "repeater"}:
             leaves.extend(_walk_admin_fields(_as_list(raw.get("subFields"))))
             continue
         leaves.append(raw)
@@ -830,6 +860,8 @@ def admin_form_payload(form: Form) -> dict:
         "fields": fields,
         "rules": rules,
         "applicantGuidance": guidance,
+        "submitLabel": str(schema.get("submitLabel") or form.submit_label or "ارسال"),
+        "helpText": str(schema.get("helpText") or ""),
         "directiveFileNames": _as_list(schema.get("directiveFileNames")),
         "referenceDocuments": _as_list(schema.get("referenceDocuments")),
         "versions": _as_list(schema.get("versions")),
@@ -938,18 +970,35 @@ def validate_submission(definition: FormDefinition, values: dict) -> dict:
                 flat_fields.append(f)
     _collect(definition.fields)
 
+    # Conditions may reference either the canonical field name or the builder-side
+    # id/slug; accept both spellings for the same submitted value.
+    alias_values: dict = dict(values)
+    for peer in flat_fields:
+        peer_name = peer["name"]
+        peer_id = str(peer.get("fieldId") or "")
+        if not peer_id:
+            continue
+        if peer_name in alias_values:
+            alias_values.setdefault(peer_id, alias_values[peer_name])
+        if peer_id in alias_values:
+            alias_values.setdefault(peer_name, alias_values[peer_id])
+
     for field_ in flat_fields:
         name = field_["name"]
         raw = values.get(name)
+        if raw is None:
+            field_id = str(field_.get("fieldId") or "")
+            if field_id:
+                raw = values.get(field_id)
         # Conditional visibility: skip validation for hidden fields.
         visible_cond = field_.get("visibleIf") or field_.get("condition")
-        if isinstance(visible_cond, dict) and not _eval_condition(visible_cond, values):
+        if isinstance(visible_cond, dict) and not _eval_condition(visible_cond, alias_values):
             cleaned[name] = "" if raw is None else raw
             continue
         # Required can be conditional.
         required = bool(field_.get("required"))
         required_if = field_.get("requiredIf")
-        if isinstance(required_if, dict) and _eval_condition(required_if, values):
+        if isinstance(required_if, dict) and _eval_condition(required_if, alias_values):
             required = True
 
         if field_["type"] == "repeater":
@@ -957,7 +1006,7 @@ def validate_submission(definition: FormDefinition, values: dict) -> dict:
             minimum = field_.get("minRows")
             maximum = field_.get("maxRows")
             if required and not rows:
-                errors.append(f"«{field_['label']}» حداقل یک ردیف دارد.")
+                errors.append(f"«{field_['label']}» باید حداقل یک ردیف داشته باشد.")
             elif isinstance(minimum, int) and len(rows) < minimum:
                 errors.append(f"«{field_['label']}» حداقل {minimum} ردیف باید داشته باشد.")
             elif isinstance(maximum, int) and len(rows) > maximum:
@@ -976,7 +1025,26 @@ def validate_submission(definition: FormDefinition, values: dict) -> dict:
             cleaned[name] = rows
             continue
 
-        if isinstance(raw, (list, dict)) or field_["type"] in {"file", "payment", "computed"}:
+        # Calculated fields are derived from already-cleaned values, never trusted
+        # from the request.  The scope contains both canonical field names and the
+        # builder-side ids/slugs so formulas authored in either editor resolve.
+        if field_["type"] == "computed":
+            # Request values win for builder-id keys; cleaned values cover canonical
+            # names.  A submitted value for the computed field itself is never used.
+            scope: dict = {**cleaned, **values}
+            for peer in flat_fields:
+                peer_id = peer.get("fieldId")
+                peer_name = peer.get("name")
+                if peer_id and peer_name in cleaned and peer_id not in values:
+                    scope[peer_id] = cleaned[peer_name]
+            formula = (field_.get("computed") or {}).get("formula")
+            try:
+                cleaned[name] = evaluate_formula(formula, scope)
+            except FormulaError:
+                cleaned[name] = 0.0
+            continue
+
+        if isinstance(raw, (list, dict)) or field_["type"] in {"file", "payment"}:
             if raw in (None, "", [], {}):
                 if required:
                     errors.append(f"«{field_['label']}» الزامی است.")
@@ -1029,6 +1097,14 @@ def validate_submission(definition: FormDefinition, values: dict) -> dict:
 
     if errors:
         raise ValidationError(" ".join(errors[:4]))
+
+    # Builder-side ids/slugs stay valid keys in the stored submission so the client
+    # (which submits ``slug || id``) and prefill keep resolving them.
+    for field_ in flat_fields:
+        name = field_["name"]
+        field_id = str(field_.get("fieldId") or "")
+        if field_id and field_id != name and name in cleaned:
+            cleaned.setdefault(field_id, cleaned[name])
     return cleaned
 
 
@@ -1076,6 +1152,20 @@ def _eval_condition(condition: dict | None, values: dict) -> bool:
                 res = actual_str <= expected_str
         elif op in {"contains"}:
             res = expected_str in actual_str
+        elif op in {"in", "oneOf"}:
+            choices = (
+                [str(item).strip() for item in expected]
+                if isinstance(expected, list)
+                else [item.strip() for item in expected_str.split(",")]
+            )
+            res = actual_str in {item for item in choices if item}
+        elif op in {"notIn", "noneOf"}:
+            choices = (
+                [str(item).strip() for item in expected]
+                if isinstance(expected, list)
+                else [item.strip() for item in expected_str.split(",")]
+            )
+            res = actual_str not in {item for item in choices if item}
         elif op in {"isEmpty"}:
             res = actual_str == ""
         elif op in {"isNotEmpty"}:
@@ -1094,3 +1184,150 @@ def builtin_form(kind: str) -> dict | None:
     if kind == "register":
         return system_forms.register_form()
     return None
+
+
+# ------------------------------------------------------------------ form validation
+def validate_form_json(
+    definition: dict,
+    *,
+    db: Session | None = None,
+    gateway_ids: set[str] | None = None,
+) -> dict[str, list[str]]:
+    """Validate a form definition against the official schema.
+
+    Unlike :func:`normalize_definition`, this function never raises.  It returns
+    ``{"errors": [...], "warnings": [...]}`` so callers (the Form Builder Agent and the
+    admin API) can present structured validation messages to the user.
+
+    Parameters
+    ----------
+    definition:
+        The raw form definition dict (camelCase, as stored in ``schema_json``).
+    db:
+        Optional database session, used to verify that ``payment.gatewayId`` values
+        reference real payment gateways.
+    gateway_ids:
+        Optional pre-resolved set of active gateway IDs.  When ``db`` is also given the
+        database takes precedence.
+    """
+    errors: list[str] = []
+    warnings: list[str] = []
+
+    if not isinstance(definition, dict):
+        errors.append("تعریف فرم باید یک شیء JSON باشد.")
+        return {"errors": errors, "warnings": warnings}
+
+    # --- structural validation via the normaliser ---------------------------------
+    try:
+        normalized = normalize_definition(definition)
+    except ValidationError as exc:
+        errors.append(str(exc.message))
+        return {"errors": errors, "warnings": warnings}
+
+    def _walk(fields: list[dict]):
+        for item in fields:
+            yield item
+            sub = item.get("subFields")
+            if isinstance(sub, list):
+                yield from _walk(sub)
+
+    all_fields = list(_walk(normalized.fields))
+    fields_by_name: dict[str, dict] = {}
+    for field_ in all_fields:
+        fields_by_name[field_["name"]] = field_
+        if field_.get("fieldId"):
+            fields_by_name[str(field_["fieldId"])] = field_
+
+    # --- per-field checks ----------------------------------------------------------
+    for field_ in all_fields:
+        name = field_["name"]
+        ftype = field_["type"]
+
+        # Conditions: variables must reference existing leaf fields.
+        for cond_key in ("condition", "visibleIf", "requiredIf"):
+            cond = field_.get(cond_key)
+            if isinstance(cond, dict):
+                clauses = cond.get("clauses") or cond.get("conditions") or []
+                for clause in clauses:
+                    if not isinstance(clause, dict):
+                        continue
+                    var = clause.get("variableId") or clause.get("field") or clause.get("name")
+                    if var and var not in fields_by_name:
+                        errors.append(
+                            f"فیلد «{field_.get('label') or name}»: شرط ارجاع به فیلد "
+                            f"ناشناخته «{var}» دارد."
+                        )
+                    elif var in fields_by_name:
+                        target = fields_by_name[var]
+                        if target["type"] in {"section", "group", "payment"}:
+                            warnings.append(
+                                f"فیلد «{field_.get('label') or name}»: شرط به فیلد غیرقابل "
+                                f"ارزیابی «{target.get('label') or var}» ارجاع دارد."
+                            )
+
+        # Formulas: computed fields must have a valid formula.
+        if ftype == "computed":
+            computed = field_.get("computed")
+            if not isinstance(computed, dict) or not isinstance(computed.get("formula"), dict):
+                errors.append(
+                    f"فیلد محاسبه‌ای «{field_.get('label') or name}» باید یک فرمول داشته باشد."
+                )
+            else:
+                formula = computed["formula"]
+                tokens = formula.get("tokens")
+                if not isinstance(tokens, list) or not tokens:
+                    errors.append(
+                        f"فیلد محاسبه‌ای «{field_.get('label') or name}» فرمول خالی دارد."
+                    )
+                else:
+                    formula_scope: dict[str, int] = {}
+                    for peer in all_fields:
+                        if peer["type"] in NUMERIC_TYPES:
+                            formula_scope[peer["name"]] = 0
+                            if peer.get("fieldId"):
+                                formula_scope[str(peer["fieldId"])] = 0
+                    try:
+                        evaluate_formula(formula, formula_scope)
+                    except FormulaError as exc:
+                        errors.append(
+                            f"فیلد محاسبه‌ای «{field_.get('label') or name}»: فرمول نامعترف — {exc}"
+                        )
+
+        # Payment fields: gatewayId must reference an active gateway.
+        if ftype == "payment":
+            payment = field_.get("payment") or {}
+            gateway_id = payment.get("gatewayId") or payment.get("gateway_id")
+            if gateway_id:
+                valid_ids = gateway_ids
+                if valid_ids is None and db is not None:
+                    from app.services import gateway_service
+
+                    valid_ids = {
+                        str(g["id"]) for g in gateway_service.list_gateways(db, active_only=True)
+                    }
+                if valid_ids is not None and gateway_id not in valid_ids:
+                    warnings.append(
+                        f"فیلد پرداخت «{field_.get('label') or name}»: درگاه «{gateway_id}» "
+                        f"پیدا نشد یا غیرفعال است."
+                    )
+            if not payment.get("amountSource"):
+                warnings.append(
+                    f"فیلد پرداخت «{field_.get('label') or name}» منبع مبلغ مشخص نشده است."
+                )
+
+    # --- duplicate names already caught by normalize_definition ---------------------
+    # --- group/repeater with no subFields ------------------------------------------
+    for field_ in all_fields:
+        if field_["type"] in {"section", "group", "repeater"}:
+            sub = field_.get("subFields")
+            if not isinstance(sub, list) or not sub:
+                warnings.append(
+                    f"بخش «{field_.get('label') or field_['name']}» زیرفیلد ندارد."
+                )
+
+    return {"errors": errors, "warnings": warnings}
+
+
+#: Numeric field types used by formula validation (kept here to avoid import order
+#: issues with ``formula.py``).
+NUMERIC_TYPES: set[str] = {"number", "computed"}
