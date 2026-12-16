@@ -87,3 +87,8 @@ npm run lint
 npm run check-types
 npm run build
 ```
+
+python -m venv venv
+venv\Scripts\activate
+
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload

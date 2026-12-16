@@ -126,42 +126,43 @@ const PALETTE: {
   label: string;
   icon: typeof Type;
 }[] = [
-  { type: "text", label: "متن", icon: Type },
-  { type: "textarea", label: "متن بلند", icon: FileText },
-  { type: "number", label: "عدد", icon: Hash },
-  { type: "tel", label: "تلفن", icon: Type },
-  { type: "email", label: "ایمیل", icon: Type },
-  { type: "password", label: "گذرواژه", icon: Lock },
-  { type: "date", label: "تاریخ", icon: CalendarDays },
-  { type: "time", label: "زمان", icon: CalendarDays },
-  { type: "select", label: "انتخاب", icon: List },
-  { type: "radio", label: "انتخاب تک", icon: List },
-  { type: "checkbox", label: "چک‌باکس", icon: Check },
-  { type: "boolean", label: "بله/خیر", icon: Check },
-  { type: "file", label: "آپلود فایل", icon: Upload },
-  { type: "repeater", label: "تکرارشونده", icon: Table2 },
-  { type: "computed", label: "محاسبه‌ای", icon: Calculator },
-  { type: "payment", label: "پرداخت", icon: CreditCard },
-  { type: "section", label: "بخش", icon: FileText },
-];
+    { type: "text", label: "متن", icon: Type },
+    { type: "textarea", label: "متن بلند", icon: FileText },
+    { type: "number", label: "عدد", icon: Hash },
+    { type: "tel", label: "تلفن", icon: Type },
+    { type: "email", label: "ایمیل", icon: Type },
+    { type: "password", label: "گذرواژه", icon: Lock },
+    { type: "date", label: "تاریخ", icon: CalendarDays },
+    { type: "time", label: "زمان", icon: CalendarDays },
+    { type: "select", label: "انتخاب", icon: List },
+    { type: "radio", label: "انتخاب تک", icon: List },
+    { type: "checkbox", label: "چک‌باکس", icon: Check },
+    { type: "boolean", label: "بله/خیر", icon: Check },
+    { type: "file", label: "آپلود فایل", icon: Upload },
+    { type: "repeater", label: "تکرارشونده", icon: Table2 },
+    { type: "computed", label: "محاسبه‌ای", icon: Calculator },
+    { type: "payment", label: "پرداخت", icon: CreditCard },
+    { type: "section", label: "بخش", icon: FileText },
+    { type: "user", label: "کاربر / کارمند", icon: Type },
+  ];
 
 const PAYMENT_SOURCES: {
   value: PaymentAmountSource;
   label: string;
   hint: string;
 }[] = [
-  { value: "fixed", label: "مبلغ ثابت", hint: "مبلغ از پیش تعیین‌شده در همین فیلد" },
-  {
-    value: "form_formula",
-    label: "فرمول همین فرم",
-    hint: "محاسبه از فیلدهای عددی همین فرم",
-  },
-  {
-    value: "process_variable",
-    label: "متغیر پروسه",
-    hint: "خواندن یک مقدار محاسبه‌شده‌ی سطح پروسه",
-  },
-];
+    { value: "fixed", label: "مبلغ ثابت", hint: "مبلغ از پیش تعیین‌شده در همین فیلد" },
+    {
+      value: "form_formula",
+      label: "فرمول همین فرم",
+      hint: "محاسبه از فیلدهای عددی همین فرم",
+    },
+    {
+      value: "process_variable",
+      label: "متغیر پروسه",
+      hint: "خواندن یک مقدار محاسبه‌شده‌ی سطح پروسه",
+    },
+  ];
 
 const EXTRACTION_LABEL: Record<ReferenceDocument["extractionStatus"], string> = {
   pending: "در انتظار استخراج",
@@ -375,25 +376,33 @@ const escapeHtml = (value: string): string =>
 function highlightJson(text: string): string {
   const pattern =
     /("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|([{}\[\],])/g;
+
   let output = "";
   let last = 0;
   let match: RegExpExecArray | null;
+
   while ((match = pattern.exec(text)) !== null) {
     output += escapeHtml(text.slice(last, match.index));
+
     const token = match[0];
-    let color = "text-[#64748b] dark:text-white/45";
-    if (match[1]) {
-      color = match[2]
-        ? "text-[#9a6a2f] dark:text-[#e0b979]"
-        : "text-[#0f766e] dark:text-[#8bd0bf]";
+
+    if (match[5]) {
+      // { } [ ] ,  ← با استایل اینلاین (حتماً دیده می‌شود)
+      output += `<span style="color:#0f172a;font-weight:700">${escapeHtml(token)}</span>`;
+    } else if (match[1]) {
+      const color = match[2] ? "#9a3412" : "#0f766e"; // کلید | رشته
+      output += `<span style="color:${color}">${escapeHtml(token)}</span>`;
     } else if (match[3]) {
-      color = "text-[#b45309] dark:text-[#f0b86e]";
+      output += `<span style="color:#c2410c">${escapeHtml(token)}</span>`; // true/false/null
     } else if (match[4]) {
-      color = "text-[#7c3aed] dark:text-[#c4b5fd]";
+      output += `<span style="color:#6d28d9">${escapeHtml(token)}</span>`; // عدد
+    } else {
+      output += `<span style="color:#334155">${escapeHtml(token)}</span>`;
     }
-    output += `<span class="${color}">${escapeHtml(token)}</span>`;
+
     last = match.index + token.length;
   }
+
   output += escapeHtml(text.slice(last));
   return output;
 }
@@ -409,14 +418,14 @@ function JsonCodeEditor({
 }) {
   const preRef = useRef<HTMLPreElement>(null);
   const highlighted = useMemo(() => highlightJson(value), [value]);
+
   return (
     <div
       dir="ltr"
-      className={`relative h-full min-h-[20rem] overflow-hidden rounded-xl border font-mono ${
-        isDarkMode
-          ? "border-white/10 bg-[#0b1917]"
-          : "border-[#d5dad4] bg-[#fbfcf9]"
-      }`}
+      className={`relative h-full min-h-[20rem] overflow-hidden rounded-xl border font-mono ${isDarkMode
+        ? "border-white/10 bg-[#0b1917]"
+        : "border-[#e1e6df] bg-white"
+        }`}
     >
       <pre
         ref={preRef}
@@ -426,15 +435,16 @@ function JsonCodeEditor({
       />
       <textarea
         value={value}
-        onChange={(event) => onChange(event.target.value)}
-        onScroll={(event) => {
+        onChange={(e) => onChange(e.target.value)}
+        onScroll={(e) => {
           if (!preRef.current) return;
-          preRef.current.scrollTop = event.currentTarget.scrollTop;
-          preRef.current.scrollLeft = event.currentTarget.scrollLeft;
+          preRef.current.scrollTop = e.currentTarget.scrollTop;
+          preRef.current.scrollLeft = e.currentTarget.scrollLeft;
         }}
         spellCheck={false}
         aria-label="ویرایشگر JSON فرم"
-        className="relative z-10 h-full min-h-[20rem] w-full resize-none overflow-auto whitespace-pre-wrap break-words bg-transparent p-3 text-[0.7rem] leading-5 text-transparent caret-[#15554f] outline-none selection:bg-[#15554f]/25"
+        className={`relative z-10 h-full min-h-[20rem] w-full resize-none overflow-auto whitespace-pre-wrap break-words bg-transparent p-3 text-[0.7rem] leading-5 text-transparent outline-none selection:bg-[#15554f]/25 ${isDarkMode ? "caret-[#8bd0bf]" : "caret-[#15554f]"
+          }`}
       />
     </div>
   );
@@ -547,40 +557,40 @@ export default function FormEditorModal({
 
   const t = isDarkMode
     ? {
-        field:
-          "border-white/10 bg-white/[0.06] text-white placeholder:text-white/35",
-        muted: "text-white/55",
-        card: "border-white/10 bg-white/[0.035]",
-        panel: "border-white/10 bg-[#122925]",
-        quiet:
-          "border-white/10 bg-white/[0.04] text-white/75 hover:bg-white/[0.08]",
-        divider: "border-white/10",
-        canvas: "bg-[#0f1f1c]",
-        selected: "border-[#15554f] ring-2 ring-[#15554f]/25",
-        arrow: "text-white/45",
-        amberBox: "bg-amber-400/10 text-amber-300",
-        roseBox: "bg-rose-500/10 text-rose-300",
-        successBox: "bg-emerald-500/10 text-emerald-300",
-        infoBox: "bg-[#15554f]/20 text-[#8bd0bf]",
-        chip: "bg-white/[0.06]",
-      }
+      field:
+        "border-white/10 bg-white/[0.06] text-white placeholder:text-white/35",
+      muted: "text-white/55",
+      card: "border-white/10 bg-white/[0.035]",
+      panel: "border-white/10 bg-[#122925]",
+      quiet:
+        "border-white/10 bg-white/[0.04] text-white/75 hover:bg-white/[0.08]",
+      divider: "border-white/10",
+      canvas: "bg-[#0f1f1c]",
+      selected: "border-[#15554f] ring-2 ring-[#15554f]/25",
+      arrow: "text-white/45",
+      amberBox: "bg-amber-400/10 text-amber-300",
+      roseBox: "bg-rose-500/10 text-rose-300",
+      successBox: "bg-emerald-500/10 text-emerald-300",
+      infoBox: "bg-[#15554f]/20 text-[#8bd0bf]",
+      chip: "bg-white/[0.06]",
+    }
     : {
-        field:
-          "border-[#d5dad4] bg-white text-[#28443d] placeholder:text-[#8c9587]",
-        muted: "text-[#68766c]",
-        card: "border-[#e1e6df] bg-white",
-        panel: "border-[#d5dad4] bg-[#f6f7f4]",
-        quiet: "border-[#d5dad4] bg-white text-[#40584e] hover:bg-[#edf0eb]",
-        divider: "border-[#e1e6df]",
-        canvas: "bg-[#f3f5f1]",
-        selected: "border-[#15554f] ring-2 ring-[#15554f]/20",
-        arrow: "text-[#8c9587]",
-        amberBox: "bg-amber-50 text-amber-800",
-        roseBox: "bg-rose-50 text-rose-700",
-        successBox: "bg-emerald-50 text-emerald-700",
-        infoBox: "bg-[#e2eee8] text-[#15554f]",
-        chip: "bg-[#edf0eb]",
-      };
+      field:
+        "border-[#d5dad4] bg-white text-[#28443d] placeholder:text-[#8c9587]",
+      muted: "text-[#68766c]",
+      card: "border-[#e1e6df] bg-white",
+      panel: "border-[#d5dad4] bg-[#f6f7f4]",
+      quiet: "border-[#d5dad4] bg-white text-[#40584e] hover:bg-[#edf0eb]",
+      divider: "border-[#e1e6df]",
+      canvas: "bg-[#f3f5f1]",
+      selected: "border-[#15554f] ring-2 ring-[#15554f]/20",
+      arrow: "text-[#8c9587]",
+      amberBox: "bg-amber-50 text-amber-800",
+      roseBox: "bg-rose-50 text-rose-700",
+      successBox: "bg-emerald-50 text-emerald-700",
+      infoBox: "bg-[#e2eee8] text-[#15554f]",
+      chip: "bg-[#edf0eb]",
+    };
 
   const inputClass = `w-full rounded-xl border px-3 py-2 text-xs outline-none focus:border-[#15554f] ${t.field}`;
   const selectClass = `w-full rounded-xl border py-2 pl-9 pr-3 text-xs outline-none focus:border-[#15554f] ${t.field}`;
@@ -957,19 +967,19 @@ export default function FormEditorModal({
     // «درگاه انتخاب نشده» را برای فرم پیکربندی‌شده نشان ندهد (M4).
     const payment = projection
       ? {
-          fieldId: firstPayment?.id ?? "",
-          gatewayId: projection.gatewayId ?? "",
-          amountSource: projection.amountSource ?? "fixed",
-          ...(projection.defaultAmount != null
-            ? { defaultAmount: projection.defaultAmount }
-            : {}),
-          ...(projection.amountFormula?.tokens?.length
-            ? { amountFormula: projection.amountFormula }
-            : {}),
-          ...(projection.processVariableId
-            ? { processVariableId: projection.processVariableId }
-            : {}),
-        }
+        fieldId: firstPayment?.id ?? "",
+        gatewayId: projection.gatewayId ?? "",
+        amountSource: projection.amountSource ?? "fixed",
+        ...(projection.defaultAmount != null
+          ? { defaultAmount: projection.defaultAmount }
+          : {}),
+        ...(projection.amountFormula?.tokens?.length
+          ? { amountFormula: projection.amountFormula }
+          : {}),
+        ...(projection.processVariableId
+          ? { processVariableId: projection.processVariableId }
+          : {}),
+      }
       : undefined;
 
     // نوع فرم دیگر در پنل قابل انتخاب «پرداخت» نیست و بی‌صدا تبدیل نمی‌شود؛
@@ -1132,9 +1142,9 @@ export default function FormEditorModal({
           draft.fields.map((field) =>
             field.id === section.id
               ? {
-                  ...field,
-                  subFields: [...(field.subFields ?? []), change.field],
-                }
+                ...field,
+                subFields: [...(field.subFields ?? []), change.field],
+              }
               : field,
           ),
         );
@@ -1219,9 +1229,8 @@ export default function FormEditorModal({
           key={field.id}
           type="button"
           onClick={() => selectField(field.id)}
-          className={`w-full rounded-xl border p-3 text-right ${t.card} ${
-            active ? t.selected : "hover:border-[#15554f]/35"
-          }`}
+          className={`w-full rounded-xl border p-3 text-right ${t.card} ${active ? t.selected : "hover:border-[#15554f]/35"
+            }`}
         >
           <p className="mb-2 text-xs font-bold">
             {field.label || "جدول تکرارشونده"}
@@ -1258,9 +1267,8 @@ export default function FormEditorModal({
           key={field.id}
           type="button"
           onClick={() => selectField(field.id)}
-          className={`w-full rounded-xl border p-3 text-right ${t.card} ${
-            active ? t.selected : "hover:border-[#15554f]/35"
-          }`}
+          className={`w-full rounded-xl border p-3 text-right ${t.card} ${active ? t.selected : "hover:border-[#15554f]/35"
+            }`}
         >
           <div className="mb-2 flex items-center gap-2">
             <CreditCard className="h-4 w-4 text-[#15554f]" />
@@ -1286,9 +1294,8 @@ export default function FormEditorModal({
           key={field.id}
           type="button"
           onClick={() => selectField(field.id)}
-          className={`w-full rounded-xl border p-2.5 text-right ${t.card} ${
-            active ? t.selected : "hover:border-[#15554f]/35"
-          }`}
+          className={`w-full rounded-xl border p-2.5 text-right ${t.card} ${active ? t.selected : "hover:border-[#15554f]/35"
+            }`}
         >
           <span className={`mb-1 flex items-center gap-1.5 text-[0.68rem] font-semibold ${t.muted}`}>
             <Calculator className="h-3.5 w-3.5 text-[#15554f]" />
@@ -1308,9 +1315,8 @@ export default function FormEditorModal({
         key={field.id}
         type="button"
         onClick={() => selectField(field.id)}
-        className={`block w-full rounded-xl border p-2.5 text-right ${t.card} ${
-          active ? t.selected : "hover:border-[#15554f]/35"
-        }`}
+        className={`block w-full rounded-xl border p-2.5 text-right ${t.card} ${active ? t.selected : "hover:border-[#15554f]/35"
+          }`}
       >
         <span className={`mb-1 flex items-center gap-1 text-[0.68rem] font-semibold ${t.muted}`}>
           {field.label || "فیلد بدون عنوان"}
@@ -1323,8 +1329,8 @@ export default function FormEditorModal({
           )}
         </span>
         {field.type === "select" ||
-        field.type === "radio" ||
-        field.type === "boolean" ? (
+          field.type === "radio" ||
+          field.type === "boolean" ? (
           <div className={`rounded-lg border px-2 py-2 text-[0.68rem] ${t.field}`}>
             انتخاب کنید
           </div>
@@ -1644,11 +1650,10 @@ export default function FormEditorModal({
                         key={field.id}
                         type="button"
                         onClick={() => toggleRuleField(rule.id, field.id)}
-                        className={`rounded-full border px-2 py-0.5 text-[0.6rem] transition ${
-                          active
-                            ? "border-[#15554f] bg-[#15554f]/10 text-[#15554f]"
-                            : t.quiet
-                        }`}
+                        className={`rounded-full border px-2 py-0.5 text-[0.6rem] transition ${active
+                          ? "border-[#15554f] bg-[#15554f]/10 text-[#15554f]"
+                          : t.quiet
+                          }`}
                       >
                         {field.label || "بدون عنوان"}
                       </button>
@@ -1880,9 +1885,9 @@ export default function FormEditorModal({
     const conditionValue: ConditionValue =
       selected.condition?.logic && selected.condition.clauses
         ? {
-            logic: selected.condition.logic,
-            clauses: selected.condition.clauses,
-          }
+          logic: selected.condition.logic,
+          clauses: selected.condition.clauses,
+        }
         : { logic: "and", clauses: [] };
 
     return (
@@ -2083,11 +2088,10 @@ export default function FormEditorModal({
                     type="button"
                     title={option.hint}
                     onClick={() => patchPayment({ amountSource: option.value })}
-                    className={`rounded-lg border px-1.5 py-1.5 text-[0.62rem] transition ${
-                      amountSource === option.value
-                        ? "border-[#15554f] bg-[#15554f]/10 text-[#15554f]"
-                        : t.quiet
-                    }`}
+                    className={`rounded-lg border px-1.5 py-1.5 text-[0.62rem] transition ${amountSource === option.value
+                      ? "border-[#15554f] bg-[#15554f]/10 text-[#15554f]"
+                      : t.quiet
+                      }`}
                   >
                     {option.label}
                   </button>
@@ -2513,13 +2517,12 @@ export default function FormEditorModal({
                     placeholder="مقدار نمونه"
                   />
                   <span
-                    className={`shrink-0 rounded-lg px-2 py-1 text-[0.6rem] ${
-                      sampleError
-                        ? t.roseBox
-                        : validationSample.trim()
-                          ? t.successBox
-                          : t.chip
-                    }`}
+                    className={`shrink-0 rounded-lg px-2 py-1 text-[0.6rem] ${sampleError
+                      ? t.roseBox
+                      : validationSample.trim()
+                        ? t.successBox
+                        : t.chip
+                      }`}
                   >
                     {sampleError ?? (validationSample.trim() ? "معتبر" : "—")}
                   </span>
@@ -2601,21 +2604,19 @@ export default function FormEditorModal({
             <button
               type="button"
               onClick={() => setViewMode("visual")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs transition ${
-                viewMode === "visual"
-                  ? "bg-[#15554f] text-white"
-                  : t.muted
-              }`}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs transition ${viewMode === "visual"
+                ? "bg-[#15554f] text-white"
+                : t.muted
+                }`}
             >
               <FileText className="h-3.5 w-3.5" />
               طراحی ظاهری
             </button>
             <button
               type="button"
-              onClick={() => setViewMode("json")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs transition ${
-                viewMode === "json" ? "bg-[#15554f] text-white" : t.muted
-              }`}
+              onClick={() => { setViewMode("json"); setPanel("none"); }}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs transition ${viewMode === "json" ? "bg-[#15554f] text-white" : t.muted
+                }`}
             >
               <Code2 className="h-3.5 w-3.5" />
               ویرایش JSON
@@ -2624,11 +2625,10 @@ export default function FormEditorModal({
           <button
             type="button"
             onClick={() => setPanel(panel === "meta" ? "none" : "meta")}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs ${
-              panel === "meta"
-                ? "border-[#15554f] bg-[#15554f]/10 text-[#15554f]"
-                : t.quiet
-            }`}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs ${panel === "meta"
+              ? "border-[#15554f] bg-[#15554f]/10 text-[#15554f]"
+              : t.quiet
+              }`}
           >
             <Settings2 className="h-3.5 w-3.5" />
             اطلاعات پایه
@@ -2638,11 +2638,10 @@ export default function FormEditorModal({
             onClick={() =>
               setPanel(panel === "assistant" ? "none" : "assistant")
             }
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs ${
-              panel === "assistant"
-                ? "border-[#15554f] bg-[#15554f]/10 text-[#15554f]"
-                : t.quiet
-            }`}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs ${panel === "assistant"
+              ? "border-[#15554f] bg-[#15554f]/10 text-[#15554f]"
+              : t.quiet
+              }`}
           >
             <Sparkles className="h-3.5 w-3.5" />
             فرم‌ساز هوشمند
@@ -2670,87 +2669,90 @@ export default function FormEditorModal({
         <div className="flex min-h-0 flex-1 gap-3 overflow-hidden">
           {viewMode === "visual" && (
             <>
-          {/* پالت */}
-          <aside
-            className={`flex w-28 shrink-0 flex-col overflow-hidden rounded-2xl border sm:w-36 ${t.card}`}
-          >
-            <div
-              className={`border-b px-2 py-2.5 text-center text-[0.7rem] font-bold sm:text-xs ${t.divider}`}
-            >
-              انواع فیلد
-            </div>
-            <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-1.5">
-              {PALETTE.map(({ type, label, icon: Icon }) => (
-                <button
-                  key={type}
-                  type="button"
-                  onClick={() => addFromPalette(type)}
-                  className={`flex w-full flex-col items-center gap-1 rounded-xl border px-1.5 py-2 text-[0.65rem] transition sm:flex-row sm:text-right sm:text-[0.7rem] ${t.quiet}`}
-                >
-                  <Icon className="h-3.5 w-3.5 shrink-0 text-[#15554f]" />
-                  <span className="leading-tight">{label}</span>
-                </button>
-              ))}
-            </div>
-          </aside>
-
-          {/* بوم */}
-          <div className="flex min-h-0 flex-1 flex-col gap-2">
-            {invalidConditions.length > 0 && (
-              <div
-                className={`shrink-0 rounded-xl border p-2.5 text-[0.68rem] ${t.amberBox} ${t.divider}`}
+              {/* پالت */}
+              <aside
+                className={`flex w-28 shrink-0 flex-col overflow-hidden rounded-2xl border sm:w-36 ${t.card}`}
               >
-                <p className="flex items-center gap-1.5 font-semibold">
-                  <AlertTriangle className="h-3.5 w-3.5" />
-                  {formatAmount(invalidConditions.length)} ارجاع نامعتبر در
-                  شرط‌های نمایش
-                </p>
-                <p className={`mt-1 ${hintClass}`}>
-                  این شرط‌ها به فیلدی اشاره می‌کنند که قبل از فیلد هدف نیست یا
-                  خارج از دامنه‌ی مجاز است. ذخیره بلاک نمی‌شود؛ با یک کلیک
-                  می‌توانید شرط‌های نامعتبر را حذف کنید.
-                </p>
-                <button
-                  type="button"
-                  onClick={() =>
-                    update("fields", stripInvalidConditions(draft.fields, brokenFieldIds))
-                  }
-                  className="mt-2 rounded-lg border border-current/30 px-2.5 py-1 font-semibold"
+                <div
+                  className={`border-b px-2 py-2.5 text-center text-[0.7rem] font-bold sm:text-xs ${t.divider}`}
                 >
-                  حذف {formatAmount(brokenFieldIds.length)} شرط نامعتبر
-                </button>
-              </div>
-            )}
+                  انواع فیلد
+                </div>
+                <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-1.5">
+                  {PALETTE.map(({ type, label, icon: Icon }) => (
+                    <button
+                      key={type}
+                      type="button"
+                      onClick={() => addFromPalette(type)}
+                      className={`flex w-full flex-col items-center gap-1 rounded-xl border px-1.5 py-2 text-[0.65rem] transition sm:flex-row sm:text-right sm:text-[0.7rem] ${t.quiet}`}
+                    >
+                      <Icon className="h-3.5 w-3.5 shrink-0 text-[#15554f]" />
+                      <span className="leading-tight">{label}</span>
+                    </button>
+                  ))}
+                </div>
+              </aside>
 
-            <div
-              className={`min-h-0 min-h-[min(24rem,50dvh)] flex-1 overflow-y-auto rounded-2xl border p-4 ${t.canvas} ${t.divider}`}
-            >
-              <div className="mb-4 text-center">
-                <h3 className="text-base font-bold">
-                  {draft.title || "عنوان فرم"}
-                </h3>
-                <p className={`mt-1 text-[0.68rem] ${t.muted}`}>
-                  {draft.description || "توضیحات فرم اینجا دیده می‌شود"}
-                </p>
-              </div>
-              <div className="mx-auto max-w-lg space-y-3">
-                {draft.fields.map((f) => renderCanvasField(f))}
-                {!draft.fields.length && (
+              {/* بوم */}
+              <div className="flex min-h-0 flex-1 flex-col gap-2">
+                {invalidConditions.length > 0 && (
                   <div
-                    className={`rounded-2xl border border-dashed py-12 text-center text-xs ${t.muted} ${t.divider}`}
+                    className={`shrink-0 rounded-xl border p-2.5 text-[0.68rem] ${t.amberBox} ${t.divider}`}
                   >
-                    از ستون راست فیلد اضافه کنید یا با «فرم‌ساز هوشمند» از روی
-                    فایل بسازید
+                    <p className="flex items-center gap-1.5 font-semibold">
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                      {formatAmount(invalidConditions.length)} ارجاع نامعتبر در
+                      شرط‌های نمایش
+                    </p>
+                    <p className={`mt-1 ${hintClass}`}>
+                      این شرط‌ها به فیلدی اشاره می‌کنند که قبل از فیلد هدف نیست یا
+                      خارج از دامنه‌ی مجاز است. ذخیره بلاک نمی‌شود؛ با یک کلیک
+                      می‌توانید شرط‌های نامعتبر را حذف کنید.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        update("fields", stripInvalidConditions(draft.fields, brokenFieldIds))
+                      }
+                      className="mt-2 rounded-lg border border-current/30 px-2.5 py-1 font-semibold"
+                    >
+                      حذف {formatAmount(brokenFieldIds.length)} شرط نامعتبر
+                    </button>
                   </div>
                 )}
+
+                <div
+                  className={`min-h-0 min-h-[min(24rem,50dvh)] flex-1 overflow-y-auto rounded-2xl border p-4 ${t.canvas} ${t.divider}`}
+                >
+                  <div className="mb-4 text-center">
+                    <h3 className="text-base font-bold">
+                      {draft.title || "عنوان فرم"}
+                    </h3>
+                    <p className={`mt-1 text-[0.68rem] ${t.muted}`}>
+                      {draft.description || "توضیحات فرم اینجا دیده می‌شود"}
+                    </p>
+                  </div>
+                  <div className="mx-auto max-w-lg space-y-3">
+                    {draft.fields.map((f) => renderCanvasField(f))}
+                    {!draft.fields.length && (
+                      <div
+                        className={`rounded-2xl border border-dashed py-12 text-center text-xs ${t.muted} ${t.divider}`}
+                      >
+                        از ستون راست فیلد اضافه کنید یا با «فرم‌ساز هوشمند» از روی
+                        فایل بسازید
+                      </div>
+                    )}
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
             </>
           )}
 
           {viewMode === "json" && (
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[#15554f]/20 bg-white/60 dark:bg-[#0f1f1c]">
+            <div className={`flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border ${isDarkMode
+              ? "border-white/10 bg-[#0f1f1c]"
+              : "border-[#e1e6df] bg-[#f6f7f4]"
+              }`}>
               <div className={`flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2 ${t.divider}`}>
                 <p className="flex items-center gap-1.5 text-xs font-bold">
                   <Code2 className="h-3.5 w-3.5 text-[#15554f]" />

@@ -11,6 +11,7 @@ import {
   Circle,
   Shield,
   LogIn,
+  Power,
 } from "lucide-react";
 import { useTheme } from "../theme-context";
 import { useAuth } from "../app/auth-context";
@@ -42,15 +43,15 @@ const todayMessages = [
 
 export default function AdminHome() {
   const { isDarkMode } = useTheme();
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
 
   const lastLogin = user?.last_login_at ? new Date(user.last_login_at) : null;
   const lastLoginLabel =
     lastLogin && !Number.isNaN(lastLogin.getTime())
       ? `${formatJalali(lastLogin)} · ${new Intl.DateTimeFormat("fa-IR", {
-          hour: "2-digit",
-          minute: "2-digit",
-        }).format(lastLogin)}`
+        hour: "2-digit",
+        minute: "2-digit",
+      }).format(lastLogin)}`
       : "—";
   const roleLabel = user?.role_name || user?.role || "—";
   const unitLabel = user?.unit?.trim() || "بدون واحد سازمانی";
@@ -235,18 +236,30 @@ export default function AdminHome() {
             </div>
           </div>
 
-          {/* دکمه پایین */}
-          <div className="mt-4 flex">
+          {/* دکمه‌های پایین */}
+          <div className="mt-4 flex gap-2">
             <Link
               href="/profile"
               className={`flex flex-1 items-center justify-center gap-2 rounded-xl border py-2.5 text-sm font-medium transition-colors ${isDarkMode
-                ? "border-white/15 bg-white/5 text-white hover:bg-white/10"
-                : "border-[#d5dad4] bg-white text-[#28443d] hover:bg-[#f3f5f1]"
+                  ? "border-white/15 bg-white/5 text-white hover:bg-white/10"
+                  : "border-[#d5dad4] bg-white text-[#28443d] hover:bg-[#f3f5f1]"
                 }`}
             >
               <User className="h-4 w-4" />
               حساب کاربری
             </Link>
+
+            <button
+              type="button"
+              onClick={() => void logout()}
+              className={`inline-flex items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 text-sm font-medium transition-colors ${isDarkMode
+                  ? "border-red-400/30 bg-red-500/10 text-red-300 hover:bg-red-500/20"
+                  : "border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
+                }`}
+            >
+              <Power className="h-4 w-4" />
+              خروج
+            </button>
           </div>
         </section>
       </div>

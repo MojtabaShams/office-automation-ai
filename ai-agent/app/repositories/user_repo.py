@@ -178,6 +178,7 @@ def create_session(db: Session, *, token: str, user_id: str, user_agent: str | N
         user_agent=(user_agent or "")[:300] or None,
         created_at=now,
         last_used_at=now,
+        # اول با idle TTL؛ بعداً با absolute max هم محدود می‌شود
         expires_at=now + timedelta(minutes=settings.AUTH_TOKEN_TTL_MINUTES),
     )
     db.add(session)
@@ -186,7 +187,7 @@ def create_session(db: Session, *, token: str, user_id: str, user_agent: str | N
 
 
 def get_user_by_token(db: Session, token: str) -> User | None:
-    """Resolve a bearer token to its user, enforcing expiry and revocation."""
+    """Resolve token with idle timeout + absolute max lifetime from login."""
     token_hash = hash_token(token)
     now = utcnow()
     session = db.scalar(
@@ -199,10 +200,36 @@ def get_user_by_token(db: Session, token: str) -> User | None:
     if session is None:
         return None
 
-    # Throttle the "last used" write to once every five minutes per session.
-    if session.last_used_at is None or (now - session.last_used_at) > timedelta(minutes=5):
+    # سقف مطلق از زمان ساخته‌شدن نشست
+    absolute_deadline = session.created_at + timedelta(
+        minutes=settings.AUTH_SESSION_MAX_MINUTES
+    )
+    if now >= absolute_deadline:
+        # منقضی مطلق → revoke
         db.execute(
-            update(AuthSession).where(AuthSession.token_hash == token_hash).values(last_used_at=now)
+            update(AuthSession)
+            .where(AuthSession.token_hash == token_hash)
+            .values(revoked_at=now)
+        )
+        db.commit()
+        return None
+
+    # تمدید بر اساس فعالیت (idle)
+    should_touch = (
+        session.last_used_at is None
+        or (now - session.last_used_at) > timedelta(minutes=1)
+    )
+    if should_touch:
+        idle_expires = now + timedelta(minutes=settings.AUTH_TOKEN_TTL_MINUTES)
+        # هرگز از سقف مطلق رد نشود
+        new_expires = min(idle_expires, absolute_deadline)
+        db.execute(
+            update(AuthSession)
+            .where(AuthSession.token_hash == token_hash)
+            .values(
+                last_used_at=now,
+                expires_at=new_expires,
+            )
         )
         db.commit()
 
