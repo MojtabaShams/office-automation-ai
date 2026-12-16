@@ -50,6 +50,7 @@ class Settings(BaseSettings):
     # ----------------------------------------------------------------- auth
     # Short-lived access tokens: the admin panel re-authenticates when they expire.
     AUTH_TOKEN_TTL_MINUTES: int = 30
+    AUTH_SESSION_MAX_MINUTES: int = 120
     AUTH_MAX_SESSIONS_PER_USER: int = 10
     AUTH_LOGIN_RATE_LIMIT: int = 8
     AUTH_LOGIN_RATE_WINDOW_SECONDS: int = 60
