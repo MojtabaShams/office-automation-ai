@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import {
   ArrowUp,
   Check,
+  Copy,
   Circle,
   Eye,
   EyeOff,
@@ -90,6 +91,50 @@ const suggestions = [
 
 function uid() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function CopyMessageButton({
+  text,
+  tone,
+}: {
+  text: string;
+  /** user = حباب سبز | assistant = حباب روشن */
+  tone: "user" | "assistant";
+}) {
+  const [copied, setCopied] = useState(false);
+
+  if (!text.trim()) return null;
+
+  const iconColor =
+    tone === "user"
+      ? "text-white/90 hover:text-white"
+      : "text-[#28443d]/80 hover:text-[#28443d]";
+
+  return (
+    <div className="mt-1.5 flex w-full">
+      <button
+        type="button"
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(text);
+            setCopied(true);
+            window.setTimeout(() => setCopied(false), 2000);
+          } catch {
+            /* ignore */
+          }
+        }}
+        title={copied ? "کپی شد" : "کپی"}
+        aria-label={copied ? "کپی شد" : "کپی"}
+        className={`ms-auto inline-flex items-center justify-center rounded-md p-1 transition-colors ${iconColor}`}
+      >
+        {copied ? (
+          <Check className="h-3.5 w-3.5" strokeWidth={2.25} />
+        ) : (
+          <Copy className="h-3.5 w-3.5" strokeWidth={2.25} />
+        )}
+      </button>
+    </div>
+  );
 }
 
 function safeHttpUrl(value: string): string | null {
@@ -236,10 +281,12 @@ function AssistantText({ text }: { text: string }) {
       blocks.push(
         <List
           key={`list-${index}`}
-          className={`${ordered ? "list-decimal" : "list-disc"} space-y-0.5 pe-5`}
+          className={`${ordered ? "list-decimal" : "list-disc"} list-inside space-y-1 break-words`}
         >
           {items.map((item, itemIndex) => (
-            <li key={itemIndex}>{renderInlineText(item)}</li>
+            <li key={itemIndex} className="[overflow-wrap:anywhere]">
+              {renderInlineText(item)}
+            </li>
           ))}
         </List>,
       );
@@ -454,8 +501,7 @@ function InlineAgentForm({
   };
 
   const inputClass = (name: string) =>
-    `mt-1 w-full rounded-xl border px-3 py-2 text-xs outline-none ${
-      fieldErrors[name] ? errorBorder : `focus:border-[#15554f] ${fieldCls}`
+    `mt-1 w-full rounded-xl border px-3 py-2 text-xs outline-none ${fieldErrors[name] ? errorBorder : `focus:border-[#15554f] ${fieldCls}`
     }`;
 
   return (
@@ -487,73 +533,57 @@ function InlineAgentForm({
         // A date picker is a button, so it must not be nested inside a <label>.
         const Shell = f.type === "date" ? "div" : "label";
         return (
-        <Shell key={f.name} className={`block text-[0.7rem] font-semibold ${muted}`}>
-          {f.label}
-          {f.required ? " *" : ""}
+          <Shell key={f.name} className={`block text-[0.7rem] font-semibold ${muted}`}>
+            {f.label}
+            {f.required ? " *" : ""}
 
-          {f.type === "checkbox" ? (
-            <span className="mt-1 flex items-start gap-2">
-              <input
-                type="checkbox"
-                checked={values[f.name] === "true"}
+            {f.type === "checkbox" ? (
+              <span className="mt-1 flex items-start gap-2">
+                <input
+                  type="checkbox"
+                  checked={values[f.name] === "true"}
+                  onChange={(e) => {
+                    const checked = e.target.checked ? "true" : "";
+                    setValues((v) => ({ ...v, [f.name]: checked }));
+                    setFieldErrors((er) => {
+                      const next = { ...er };
+                      delete next[f.name];
+                      return next;
+                    });
+                  }}
+                  className="mt-0.5 h-3.5 w-3.5 accent-[#15554f]"
+                />
+                <span className="text-[0.65rem] leading-5">
+                  {f.placeholder ?? "برای ادامه، این مورد را تأیید کنید."}
+                </span>
+              </span>
+            ) : f.type === "select" && f.options ? (
+              <ThemedSelect
+                value={values[f.name] ?? ""}
                 onChange={(e) => {
-                  const checked = e.target.checked ? "true" : "";
-                  setValues((v) => ({ ...v, [f.name]: checked }));
+                  setValues((v) => ({ ...v, [f.name]: e.target.value }));
                   setFieldErrors((er) => {
                     const next = { ...er };
                     delete next[f.name];
                     return next;
                   });
                 }}
-                className="mt-0.5 h-3.5 w-3.5 accent-[#15554f]"
-              />
-              <span className="text-[0.65rem] leading-5">
-                {f.placeholder ?? "برای ادامه، این مورد را تأیید کنید."}
-              </span>
-            </span>
-          ) : f.type === "select" && f.options ? (
-            <ThemedSelect
-              value={values[f.name] ?? ""}
-              onChange={(e) => {
-                setValues((v) => ({ ...v, [f.name]: e.target.value }));
-                setFieldErrors((er) => {
-                  const next = { ...er };
-                  delete next[f.name];
-                  return next;
-                });
-              }}
-              className={`${inputClass(f.name)} pl-9`}
-              arrowClassName={`left-3 ${muted}`}
-              wrapperClassName="block w-full"
-            >
-              <option value="" style={optionStyle}>
-                انتخاب کنید
-              </option>
-              {f.options.map((opt) => (
-                <option key={opt} value={opt} style={optionStyle}>
-                  {opt}
+                className={`${inputClass(f.name)} pl-9`}
+                arrowClassName={`left-3 ${muted}`}
+                wrapperClassName="block w-full"
+              >
+                <option value="" style={optionStyle}>
+                  انتخاب کنید
                 </option>
-              ))}
-            </ThemedSelect>
-          ) : f.type === "textarea" ? (
-            <textarea
-              rows={3}
-              placeholder={f.placeholder}
-              value={values[f.name] ?? ""}
-              onChange={(e) => {
-                setValues((v) => ({ ...v, [f.name]: e.target.value }));
-                setFieldErrors((er) => {
-                  const next = { ...er };
-                  delete next[f.name];
-                  return next;
-                });
-              }}
-              className={`${inputClass(f.name)} resize-y`}
-            />
-          ) : f.type === "password" ? (
-            <span className="relative block">
-              <input
-                type={visiblePasswords[f.name] ? "text" : "password"}
+                {f.options.map((opt) => (
+                  <option key={opt} value={opt} style={optionStyle}>
+                    {opt}
+                  </option>
+                ))}
+              </ThemedSelect>
+            ) : f.type === "textarea" ? (
+              <textarea
+                rows={3}
                 placeholder={f.placeholder}
                 value={values[f.name] ?? ""}
                 onChange={(e) => {
@@ -564,117 +594,132 @@ function InlineAgentForm({
                     return next;
                   });
                 }}
-                className={`${inputClass(f.name)} pl-10`}
-                dir="ltr"
+                className={`${inputClass(f.name)} resize-y`}
               />
-              <button
-                type="button"
-                onClick={() =>
-                  setVisiblePasswords((prev) => ({
-                    ...prev,
-                    [f.name]: !prev[f.name],
-                  }))
+            ) : f.type === "password" ? (
+              <span className="relative block">
+                <input
+                  type={visiblePasswords[f.name] ? "text" : "password"}
+                  placeholder={f.placeholder}
+                  value={values[f.name] ?? ""}
+                  onChange={(e) => {
+                    setValues((v) => ({ ...v, [f.name]: e.target.value }));
+                    setFieldErrors((er) => {
+                      const next = { ...er };
+                      delete next[f.name];
+                      return next;
+                    });
+                  }}
+                  className={`${inputClass(f.name)} pl-10`}
+                  dir="ltr"
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    setVisiblePasswords((prev) => ({
+                      ...prev,
+                      [f.name]: !prev[f.name],
+                    }))
+                  }
+                  aria-label={
+                    visiblePasswords[f.name]
+                      ? "پنهان کردن گذرواژه"
+                      : "نمایش گذرواژه"
+                  }
+                  title={
+                    visiblePasswords[f.name]
+                      ? "پنهان کردن گذرواژه"
+                      : "نمایش گذرواژه"
+                  }
+                  className={`absolute left-2 top-1/2 -translate-y-1/2 rounded-md p-1 transition-colors hover:opacity-70 ${muted}`}
+                >
+                  {visiblePasswords[f.name] ? (
+                    <EyeOff className="h-3.5 w-3.5" />
+                  ) : (
+                    <Eye className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              </span>
+            ) : f.type === "date" ? (
+              <span className="mt-1 block">
+                <JalaliDateField
+                  value={values[f.name] ?? ""}
+                  onChange={(next) => {
+                    setValues((v) => ({ ...v, [f.name]: next }));
+                    setFieldErrors((er) => {
+                      const nextErrors = { ...er };
+                      delete nextErrors[f.name];
+                      return nextErrors;
+                    });
+                  }}
+                  invalid={Boolean(fieldErrors[f.name])}
+                  placeholder={f.placeholder ?? "انتخاب تاریخ شمسی"}
+                />
+              </span>
+            ) : (
+              <input
+                type={f.type === "number" ? "number" : "text"}
+                inputMode={
+                  f.type === "number" || f.name === "national_id"
+                    ? "numeric"
+                    : undefined
                 }
-                aria-label={
-                  visiblePasswords[f.name]
-                    ? "پنهان کردن گذرواژه"
-                    : "نمایش گذرواژه"
-                }
-                title={
-                  visiblePasswords[f.name]
-                    ? "پنهان کردن گذرواژه"
-                    : "نمایش گذرواژه"
-                }
-                className={`absolute left-2 top-1/2 -translate-y-1/2 rounded-md p-1 transition-colors hover:opacity-70 ${muted}`}
-              >
-                {visiblePasswords[f.name] ? (
-                  <EyeOff className="h-3.5 w-3.5" />
-                ) : (
-                  <Eye className="h-3.5 w-3.5" />
-                )}
-              </button>
-            </span>
-          ) : f.type === "date" ? (
-            <span className="mt-1 block">
-              <JalaliDateField
+                min={f.type === "number" ? f.minValue : undefined}
+                max={f.type === "number" ? f.maxValue : undefined}
+                minLength={f.type === "number" ? undefined : f.minLength}
+                maxLength={f.type === "number" ? undefined : f.maxLength}
+                placeholder={f.placeholder}
                 value={values[f.name] ?? ""}
-                onChange={(next) => {
-                  setValues((v) => ({ ...v, [f.name]: next }));
+                onChange={(e) => {
+                  setValues((v) => ({ ...v, [f.name]: e.target.value }));
                   setFieldErrors((er) => {
-                    const nextErrors = { ...er };
-                    delete nextErrors[f.name];
-                    return nextErrors;
+                    const next = { ...er };
+                    delete next[f.name];
+                    return next;
                   });
                 }}
-                invalid={Boolean(fieldErrors[f.name])}
-                placeholder={f.placeholder ?? "انتخاب تاریخ شمسی"}
+                className={inputClass(f.name)}
+                dir={
+                  f.name === "mobile" || f.name === "national_id" || f.type === "number"
+                    ? "ltr"
+                    : "rtl"
+                }
               />
-            </span>
-          ) : (
-            <input
-              type={f.type === "number" ? "number" : "text"}
-              inputMode={
-                f.type === "number" || f.name === "national_id"
-                  ? "numeric"
-                  : undefined
-              }
-              min={f.type === "number" ? f.minValue : undefined}
-              max={f.type === "number" ? f.maxValue : undefined}
-              minLength={f.type === "number" ? undefined : f.minLength}
-              maxLength={f.type === "number" ? undefined : f.maxLength}
-              placeholder={f.placeholder}
-              value={values[f.name] ?? ""}
-              onChange={(e) => {
-                setValues((v) => ({ ...v, [f.name]: e.target.value }));
-                setFieldErrors((er) => {
-                  const next = { ...er };
-                  delete next[f.name];
-                  return next;
-                });
-              }}
-              className={inputClass(f.name)}
-              dir={
-                f.name === "mobile" || f.name === "national_id" || f.type === "number"
-                  ? "ltr"
-                  : "rtl"
-              }
-            />
-          )}
+            )}
 
-          {fieldErrors[f.name] && (
-            <span className="mt-1 block text-[0.65rem] font-medium text-rose-500">
-              {fieldErrors[f.name]}
-            </span>
-          )}
-          {f.helpText && !fieldErrors[f.name] && (
-            <span className={`mt-1 block text-[0.6rem] ${muted}`}>
-              {f.helpText}
-            </span>
-          )}
-          {form.form_id === "register" && f.name === "password" && (
-            <ul
-              aria-live="polite"
-              className="mt-1.5 space-y-1 text-[0.62rem]"
-              dir="rtl"
-            >
-              {registrationPasswordChecks(values.password ?? "").map((check) => (
-                <li
-                  key={check.key}
-                  className={`flex items-center gap-1 ${
-                    check.passed ? "text-emerald-600" : muted
-                  }`}
-                >
-                  {check.passed ? (
-                    <Check aria-hidden className="h-3 w-3" />
-                  ) : (
-                    <Circle aria-hidden className="h-2.5 w-2.5" />
-                  )}
-                  {check.label}
-                </li>
-              ))}
-            </ul>
-          )}
-        </Shell>
+            {fieldErrors[f.name] && (
+              <span className="mt-1 block text-[0.65rem] font-medium text-rose-500">
+                {fieldErrors[f.name]}
+              </span>
+            )}
+            {f.helpText && !fieldErrors[f.name] && (
+              <span className={`mt-1 block text-[0.6rem] ${muted}`}>
+                {f.helpText}
+              </span>
+            )}
+            {form.form_id === "register" && f.name === "password" && (
+              <ul
+                aria-live="polite"
+                className="mt-1.5 space-y-1 text-[0.62rem]"
+                dir="rtl"
+              >
+                {registrationPasswordChecks(values.password ?? "").map((check) => (
+                  <li
+                    key={check.key}
+                    className={`flex items-center gap-1 ${check.passed ? "text-emerald-600" : muted
+                      }`}
+                  >
+                    {check.passed ? (
+                      <Check aria-hidden className="h-3 w-3" />
+                    ) : (
+                      <Circle aria-hidden className="h-2.5 w-2.5" />
+                    )}
+                    {check.label}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Shell>
         );
       })}
 
@@ -689,11 +734,10 @@ function InlineAgentForm({
           type="button"
           onClick={onClose}
           disabled={busy}
-          className={`inline-flex shrink-0 items-center justify-center gap-1 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors disabled:opacity-50 ${
-            isDarkMode
-              ? "border-white/15 hover:bg-white/10"
-              : "border-[#d5dad4] hover:bg-[#edf0eb]"
-          }`}
+          className={`inline-flex shrink-0 items-center justify-center gap-1 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors disabled:opacity-50 ${isDarkMode
+            ? "border-white/15 hover:bg-white/10"
+            : "border-[#d5dad4] hover:bg-[#edf0eb]"
+            }`}
         >
           <X className="h-3.5 w-3.5" />
           انصراف
@@ -880,35 +924,35 @@ function ChatPanelInner() {
 
   const t = isDarkMode
     ? {
-        sub: "text-white/55",
-        boxOuter: "border-white/10",
-        boxOuterBg: "rgba(25,54,50,0.92)",
-        banner: "text-white/75",
-        boxInnerBg: "#102623",
-        chip: "border-white/10 bg-white/[0.04] text-white/75 hover:bg-white/10",
-        attachment: "border-white/20 bg-white/[0.08] text-white/80",
-        card: "border-white/10",
-        cardBg: "rgba(25,54,50,0.82)",
-        cardDesc: "text-white/55",
-        iconColor: "text-white",
-        bubbleUser: "bg-[#15554f] text-white",
-        bubbleBot: "border-white/10 bg-white/[0.06] text-white",
-      }
+      sub: "text-white/55",
+      boxOuter: "border-white/10",
+      boxOuterBg: "rgba(25,54,50,0.92)",
+      banner: "text-white/75",
+      boxInnerBg: "#102623",
+      chip: "border-white/10 bg-white/[0.04] text-white/75 hover:bg-white/10",
+      attachment: "border-white/20 bg-white/[0.08] text-white/80",
+      card: "border-white/10",
+      cardBg: "rgba(25,54,50,0.82)",
+      cardDesc: "text-white/55",
+      iconColor: "text-white",
+      bubbleUser: "bg-[#15554f] text-white",
+      bubbleBot: "border-white/10 bg-white/[0.06] text-white",
+    }
     : {
-        sub: "text-[#68766c]",
-        boxOuter: "border-[#d5dad4]",
-        boxOuterBg: "rgba(237,240,235,0.96)",
-        banner: "text-[#40584e]",
-        boxInnerBg: "#ffffff",
-        chip: "border-[#d5dad4] bg-white/80 text-[#40584e] hover:bg-[#edf0eb]",
-        attachment: "border-[#d5dad4] bg-[#f6f7f4] text-[#40584e]",
-        card: "border-[#d5dad4]",
-        cardBg: "rgba(255,255,255,0.82)",
-        cardDesc: "text-[#68766c]",
-        iconColor: "text-[#15554f]",
-        bubbleUser: "bg-[#15554f] text-white",
-        bubbleBot: "border-[#d5dad4] bg-white text-[#28443d]",
-      };
+      sub: "text-[#68766c]",
+      boxOuter: "border-[#d5dad4]",
+      boxOuterBg: "rgba(237,240,235,0.96)",
+      banner: "text-[#40584e]",
+      boxInnerBg: "#ffffff",
+      chip: "border-[#d5dad4] bg-white/80 text-[#40584e] hover:bg-[#edf0eb]",
+      attachment: "border-[#d5dad4] bg-[#f6f7f4] text-[#40584e]",
+      card: "border-[#d5dad4]",
+      cardBg: "rgba(255,255,255,0.82)",
+      cardDesc: "text-[#68766c]",
+      iconColor: "text-[#15554f]",
+      bubbleUser: "bg-[#15554f] text-white",
+      bubbleBot: "border-[#d5dad4] bg-white text-[#28443d]",
+    };
 
   const append = (msg: Omit<UiMessage, "id">) =>
     setMessages((prev) => [...prev, { ...msg, id: uid() }]);
@@ -1171,25 +1215,21 @@ function ChatPanelInner() {
   return (
     <div
       dir="rtl"
-      className={`mx-auto min-w-0 w-full ${
-        landingPage
-          ? "relative min-h-full overflow-y-auto overscroll-contain pt-4 pb-6 sm:pt-0"
-          : "relative h-full min-h-0 overflow-hidden"
-      } ${
-        formPanelOpen
+      className={`mx-auto min-w-0 w-full ${landingPage
+        ? "relative min-h-full overflow-y-auto overscroll-contain pt-4 pb-6 sm:pt-0"
+        : "relative h-full min-h-0 overflow-hidden"
+        } ${formPanelOpen
           ? "[direction:ltr] flex flex-col gap-0 px-0 py-0 xl:grid xl:grid-cols-[minmax(0,30rem)_minmax(0,1fr)] xl:grid-rows-[auto_minmax(0,1fr)] [&>*]:[direction:rtl]"
           : `flex flex-col py-0 ${fullChat ? "max-w-none px-0" : "px-4 max-w-[36rem]"}`
-      }`}
+        }`}
     >
       {(inChat || formPanelOpen) && (
         <header
-          className={`order-0 z-20 mx-auto mt-2 mb-2 flex w-[calc(100%-2rem)] max-w-[52rem] min-w-0 shrink-0 flex-col gap-2 rounded-2xl border px-4 py-3 shadow-[0_4px_14px_rgba(40,68,61,0.08)] sm:flex-row sm:items-center sm:justify-between sm:px-6 ${
-            formPanelOpen ? "xl:col-start-2 xl:row-start-1" : ""
-          } ${
-            isDarkMode
+          className={`order-0 z-20 mx-auto mt-2 mb-2 flex w-[calc(100%-2rem)] max-w-[52rem] min-w-0 shrink-0 flex-col gap-2 rounded-2xl border px-4 py-3 shadow-[0_4px_14px_rgba(40,68,61,0.08)] sm:flex-row sm:items-center sm:justify-between sm:px-6 ${formPanelOpen ? "xl:col-start-2 xl:row-start-1" : ""
+            } ${isDarkMode
               ? "border-white/10 bg-[#122925] text-white shadow-[0_4px_14px_rgba(0,0,0,0.16)]"
               : "border-[#dfe4dc] bg-white text-[#28443d]"
-          }`}
+            }`}
         >
           <h1 className="min-w-0 break-words text-sm font-bold leading-6 [overflow-wrap:anywhere] sm:text-base">
             {formPanelOpen ? "میز خدمت هوشمند" : "سلام، امروز چطوری می‌تونم کمکتون کنم؟"}
@@ -1215,11 +1255,10 @@ function ChatPanelInner() {
         <div
           role="tablist"
           aria-label="نمایش فرم یا گفتگو"
-          className={`mx-4 mt-2 grid shrink-0 grid-cols-2 rounded-xl border p-1 xl:hidden ${
-            isDarkMode
-              ? "border-white/10 bg-white/[0.04]"
-              : "border-[#d5dad4] bg-white/70"
-          }`}
+          className={`mx-4 mt-2 grid shrink-0 grid-cols-2 rounded-xl border p-1 xl:hidden ${isDarkMode
+            ? "border-white/10 bg-white/[0.04]"
+            : "border-[#d5dad4] bg-white/70"
+            }`}
         >
           <button
             type="button"
@@ -1228,11 +1267,10 @@ function ChatPanelInner() {
             aria-selected={mobileTab === "chat"}
             aria-controls="mobile-chat-panel"
             onClick={() => setMobileTab("chat")}
-            className={`rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${
-              mobileTab === "chat"
-                ? "bg-[#15554f] text-white shadow-sm"
-                : t.sub
-            }`}
+            className={`rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${mobileTab === "chat"
+              ? "bg-[#15554f] text-white shadow-sm"
+              : t.sub
+              }`}
           >
             گفتگو
           </button>
@@ -1243,11 +1281,10 @@ function ChatPanelInner() {
             aria-selected={mobileTab === "form"}
             aria-controls="mobile-form-panel"
             onClick={() => setMobileTab("form")}
-            className={`rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${
-              mobileTab === "form"
-                ? "bg-[#15554f] text-white shadow-sm"
-                : t.sub
-            }`}
+            className={`rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${mobileTab === "form"
+              ? "bg-[#15554f] text-white shadow-sm"
+              : t.sub
+              }`}
           >
             فرم
           </button>
@@ -1257,356 +1294,353 @@ function ChatPanelInner() {
         id={formPanelOpen ? "mobile-chat-panel" : undefined}
         role={formPanelOpen ? "tabpanel" : undefined}
         aria-labelledby={formPanelOpen ? "mobile-chat-tab" : undefined}
-        className={`order-2 flex min-h-0 min-w-0 w-full flex-col ${
-          formPanelOpen
-            ? `flex-1 xl:col-start-2 xl:row-start-2 xl:h-full xl:flex-none ${mobileTab === "form" ? "hidden xl:flex" : ""}`
-            : inChat
-              ? "flex-1"
-              : "min-h-full"
-        } ${
-          fullChat ? "px-0" : "px-4"
-        } ${
-          inChat
+        className={`order-2 flex min-h-0 min-w-0 w-full flex-col ${formPanelOpen
+          ? `flex-1 xl:col-start-2 xl:row-start-2 xl:h-full xl:flex-none ${mobileTab === "form" ? "hidden xl:flex" : ""}`
+          : inChat
+            ? "flex-1"
+            : "min-h-full"
+          } ${fullChat ? "px-0" : "px-4"
+          } ${inChat
             ? "relative"
             : stepper
               ? "items-stretch justify-center py-4"
               : "items-center justify-center py-1 text-center sm:justify-start"
-        }`}
-      >
-      {landingPage && (
-        <div className="contents">
-          <div
-            aria-hidden
-            className="mb-4 grid h-20 w-20 shrink-0 place-items-center rounded-[1.6rem] border border-white/35 bg-gradient-to-br from-[#32796d] via-[#15554f] to-[#102623] shadow-[0_12px_30px_rgba(21,85,79,0.25)] ring-4 ring-[#15554f]/[0.08]"
-          >
-            <Sparkles
-              className="h-9 w-9 text-white drop-shadow-sm"
-              strokeWidth={1.6}
-            />
-          </div>
-          <h1 className="mt-0.5 mx-auto w-full min-w-0 max-w-[18rem] break-words text-center text-[1.35rem] font-black leading-[1.4] [overflow-wrap:anywhere]">
-            سلام، امروز چطوری می‌تونم کمکتون کنم؟
-          </h1>
-          <p className={`mt-2 max-w-[16rem] text-xs leading-5 ${t.sub}`}>
-            من اینجام تا کارهای اداری‌ات رو سریع‌تر و ساده‌تر انجام بدم.
-          </p>
-          {user && (
-            <button
-              type="button"
-              onClick={handleLogout}
-              className={`mt-2 text-[0.65rem] underline opacity-70 ${t.sub}`}
-            >
-              خروج از حساب ({user.mobile})
-            </button>
-          )}
-        </div>
-      )}
-
-      {inChat && (
-        <div
-          ref={messagesScrollRef}
-          dir="rtl"
-          className={`mb-0 min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-1 [scrollbar-gutter:stable] ${
-            formPanelOpen ? "pb-3" : "pb-64"
           }`}
+      >
+        {landingPage && (
+          <div className="contents">
+            <div
+              aria-hidden
+              className="mb-4 grid h-20 w-20 shrink-0 place-items-center rounded-[1.6rem] border border-white/35 bg-gradient-to-br from-[#32796d] via-[#15554f] to-[#102623] shadow-[0_12px_30px_rgba(21,85,79,0.25)] ring-4 ring-[#15554f]/[0.08]"
+            >
+              <Sparkles
+                className="h-9 w-9 text-white drop-shadow-sm"
+                strokeWidth={1.6}
+              />
+            </div>
+            <h1 className="mt-0.5 mx-auto w-full min-w-0 max-w-[18rem] break-words text-center text-[1.35rem] font-black leading-[1.4] [overflow-wrap:anywhere]">
+              سلام، امروز چطوری می‌تونم کمکتون کنم؟
+            </h1>
+            <p className={`mt-2 max-w-[16rem] text-xs leading-5 ${t.sub}`}>
+              من اینجام تا کارهای اداری‌ات رو سریع‌تر و ساده‌تر انجام بدم.
+            </p>
+            {user && (
+              <button
+                type="button"
+                onClick={handleLogout}
+                className={`mt-2 text-[0.65rem] underline opacity-70 ${t.sub}`}
+              >
+                خروج از حساب ({user.mobile})
+              </button>
+            )}
+          </div>
+        )}
+
+        {inChat && (
+          <div
+            ref={messagesScrollRef}
+            dir="rtl"
+            className={`mb-0 min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-1 [scrollbar-gutter:stable] ${formPanelOpen ? "pb-3" : "pb-64"
+              }`}
+          >
+            <div
+              dir="rtl"
+              className="mx-auto flex min-h-full min-w-0 w-full max-w-[52rem] flex-col justify-end gap-2.5"
+            >
+              {messages.length === 0 && (
+                <div className={`flex justify-end`}>
+                  <div className={`min-w-0 max-w-[90%] rounded-2xl border px-3 py-2 text-right text-sm leading-6 [overflow-wrap:anywhere] ${t.bubbleBot}`}>
+                    <p className="whitespace-pre-wrap">
+                      سلام! آیا می‌خواهید وارد حساب کاربری خود شوید یا ثبت‌نام کنید؟
+                    </p>
+                    <div className="mt-2 flex min-w-0 flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void sendToAgent("ورود", "login")}
+                        className="max-w-full rounded-lg border px-3 py-1 text-xs"
+                      >
+                        ورود به حساب
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void sendToAgent("ثبت‌نام", "register")}
+                        className="max-w-full rounded-lg border px-3 py-1 text-xs"
+                      >
+                        ثبت نام
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+              {messages.map((m) => (
+                <div
+                  key={m.id}
+                  className={`flex min-w-0 max-w-full ${m.role === "user" ? "justify-start" : "justify-end"}`}
+                >
+                  <div
+                    className={`min-w-0 max-w-[90%] break-words rounded-2xl border px-3 py-2 text-right text-sm leading-6 [overflow-wrap:anywhere] ${m.role === "user" ? t.bubbleUser : t.bubbleBot
+                      }`}
+                  >
+                    {m.attachments?.length ? (
+                      <div className="mb-1.5 flex flex-wrap gap-1.5">
+                        {m.attachments.map((file) => (
+                          <span
+                            key={file.id}
+                            className={`inline-flex max-w-full items-center gap-1 rounded-lg border px-2 py-1 text-[0.65rem] ${t.attachment}`}
+                          >
+                            <FileText className="h-3 w-3 shrink-0" />
+                            <span className="truncate">{file.name}</span>
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
+                    {m.text ? (
+                      <>
+                        <CopyMessageButton
+                          text={m.text}
+                          tone={m.role === "user" ? "user" : "assistant"}
+                        />
+                        {m.role === "assistant" ? (
+                          <AssistantText text={m.text} />
+                        ) : (
+                          <p className="whitespace-pre-wrap">{m.text}</p>
+                        )}
+
+                      </>
+                    ) : null}
+                    {m.activity?.length ? (
+                      <div className="mt-1.5 flex min-w-0 max-w-full flex-wrap gap-1">
+                        {m.activity.map((step, stepIndex) => (
+                          <span
+                            key={`${step.key}-${stepIndex}`}
+                            className={`inline-flex min-w-0 max-w-full items-start gap-1 whitespace-normal break-words rounded-md border px-1.5 py-0.5 text-[0.6rem] [overflow-wrap:anywhere] ${isDarkMode
+                              ? "border-white/10 bg-white/[0.03] text-white/50"
+                              : "border-[#e6eae3] bg-[#f6f8f3] text-[#68766c]"
+                              }`}
+                          >
+                            <Sparkles className="mt-0.5 h-2.5 w-2.5 shrink-0 opacity-70" />
+                            <span className="min-w-0">{step.label}</span>
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
+                    {m.citations?.length ? (
+                      <div
+                        className={`mt-2 border-t pt-1.5 text-[0.65rem] ${isDarkMode
+                          ? "border-white/10 text-white/60"
+                          : "border-[#e6eae3] text-[#68766c]"
+                          }`}
+                        aria-label="منابع پاسخ"
+                      >
+                        <p className="mb-1 font-semibold">منابع</p>
+                        <ul className="flex flex-col gap-1">
+                          {m.citations.map((citation, index) => {
+                            const reference = citation.reference ?? index + 1;
+                            const label = `${citationSourceLabel(citation)}: ${citation.title || citation.source
+                              }`;
+                            const href = safeCitationHref(citation);
+                            return (
+                              <li key={`${reference}-${citation.source}-${citation.title}`}>
+                                <span>[{reference}] </span>
+                                {href ? (
+                                  <a
+                                    href={href}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="break-all underline underline-offset-2"
+                                  >
+                                    {label}
+                                  </a>
+                                ) : (
+                                  <span>{label}</span>
+                                )}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+              ))}
+              {busy && (
+                <div className={`flex flex-col gap-1 text-[0.7rem] ${t.sub}`}>
+                  <div className="flex items-center gap-1.5">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    {liveActivities.at(-1)?.label ?? BUSY_STAGES[busyStage] ?? BUSY_STAGES[0]}
+                  </div>
+                  {liveActivities.slice(0, -1).map((activity) => (
+                    <span key={activity.key} className="opacity-70">• {activity.label}</span>
+                  ))}
+                </div>
+              )}
+              <div ref={bottomRef} />
+            </div>
+          </div>
+        )}
+
+        <div
+          className={
+            formPanelOpen
+              ? "relative mt-3 mb-4 w-full max-w-[52rem] shrink-0 self-center"
+              : inChat
+                ? "absolute inset-x-4 bottom-5 z-20 mx-auto w-auto max-w-[52rem]"
+                : "mt-5 w-full shrink-0"
+          }
         >
           <div
-            dir="rtl"
-            className="mx-auto flex min-h-full min-w-0 w-full max-w-[52rem] flex-col justify-end gap-2.5"
+            className={
+              inChat
+                ? `rounded-3xl border p-1 shadow-[0_8px_24px_rgba(40,68,61,0.14)] ${t.boxOuter}`
+                : `rounded-2xl border p-1 shadow-[0_12px_30px_rgba(40,68,61,0.12)] ${t.boxOuter}`
+            }
+            style={{ background: t.boxOuterBg }}
           >
-          {messages.length === 0 && (
-            <div className={`flex justify-end`}>
-              <div className={`min-w-0 max-w-[90%] rounded-2xl border px-3 py-2 text-right text-sm leading-6 [overflow-wrap:anywhere] ${t.bubbleBot}`}>
-                <p className="whitespace-pre-wrap">
-                  سلام! آیا می‌خواهید وارد حساب کاربری خود شوید یا ثبت‌نام کنید؟
+            {landingPage && (
+              <div
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 text-[0.7rem] ${t.banner}`}
+              >
+                <Sparkles className="h-3.5 w-3.5 text-[#4f7aab]" />
+                <span>با هوش مصنوعی کارهای اداری را سریع‌تر انجام دهید</span>
+              </div>
+            )}
+
+            <div
+              className={`px-2 pb-2 pt-1 ${inChat ? "min-h-[5.25rem] rounded-[1.35rem]" : "min-h-[6.5rem] rounded-xl"
+                }`}
+              style={{ background: t.boxInnerBg }}
+            >
+              {attachments.length > 0 || uploading ? (
+                <div className="flex flex-wrap items-center gap-1.5 px-1 pt-1">
+                  {attachments.map((file) => (
+                    <span
+                      key={file.id}
+                      className={`inline-flex max-w-full items-center gap-1 rounded-lg border px-2 py-1 text-[0.65rem] ${t.chip}`}
+                    >
+                      <FileText className="h-3 w-3 shrink-0" />
+                      <span className="max-w-[9rem] truncate">{file.name}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setAttachments((prev) =>
+                            prev.filter((item) => item.id !== file.id),
+                          )
+                        }
+                        aria-label={`حذف پیوست ${file.name}`}
+                        title="حذف پیوست"
+                        className="rounded p-0.5 transition-opacity hover:opacity-70"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ))}
+                  {uploading && (
+                    <span
+                      className={`inline-flex items-center gap-1 text-[0.65rem] ${t.sub}`}
+                    >
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                      در حال بارگذاری...
+                    </span>
+                  )}
+                </div>
+              ) : null}
+              {fileError && (
+                <p className="px-1 pt-1 text-[0.65rem] font-medium text-rose-500">
+                  {fileError}
                 </p>
-                <div className="mt-2 flex min-w-0 flex-wrap gap-2">
+              )}
+              <textarea
+                ref={composerRef}
+                value={text}
+                dir="rtl"
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    void handleSend();
+                  }
+                }}
+                aria-label="درخواست جدید"
+                placeholder="درخواستت را بنویس... (مثلاً: فرم مرخصی می‌خوام)"
+                className="min-h-12 max-h-44 w-full resize-none overflow-hidden bg-transparent p-2 text-right text-sm leading-6 outline-none transition-[height] duration-150 ease-out placeholder:text-current placeholder:opacity-35"
+                disabled={busy}
+              />
+
+              <div className="mt-2 flex items-center justify-between gap-2 border-t border-current/10 pt-2">
+                <div className="flex items-center gap-1.5">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    accept={ATTACHMENT_ACCEPT}
+                    className="hidden"
+                    onChange={(e) => void handleFiles(e.target.files)}
+                  />
                   <button
                     type="button"
-                    onClick={() => void sendToAgent("ورود", "login")}
-                    className="max-w-full rounded-lg border px-3 py-1 text-xs"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={
+                      busy || uploading || attachments.length >= MAX_ATTACHMENTS
+                    }
+                    title="پیوست فایل"
+                    className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[0.7rem] transition-colors disabled:opacity-50 ${t.chip}`}
                   >
-                    ورود به حساب
+                    {uploading ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Paperclip className="h-3.5 w-3.5" />
+                    )}
+                    پیوست فایل
                   </button>
+                </div>
+
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => void sendToAgent("ثبت‌نام", "register")}
-                    className="max-w-full rounded-lg border px-3 py-1 text-xs"
+                    aria-label="ارسال درخواست"
+                    disabled={(!text.trim() && attachments.length === 0) || busy || uploading}
+                    onClick={() => void handleSend()}
+                    className="rounded-full bg-[#15554f] p-1.5 text-white transition-colors hover:bg-[#246b61] disabled:bg-[#7fa6a1] disabled:opacity-100"
                   >
-                    ثبت نام
+                    {busy ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <ArrowUp className="h-4 w-4" />
+                    )}
                   </button>
                 </div>
               </div>
             </div>
-          )}
-          {messages.map((m) => (
-            <div
-              key={m.id}
-              className={`flex min-w-0 max-w-full ${m.role === "user" ? "justify-start" : "justify-end"}`}
-            >
-              <div
-                className={`min-w-0 max-w-[90%] break-words rounded-2xl border px-3 py-2 text-right text-sm leading-6 [overflow-wrap:anywhere] ${
-                  m.role === "user" ? t.bubbleUser : t.bubbleBot
-                }`}
-              >
-                {m.attachments?.length ? (
-                  <div className="mb-1.5 flex flex-wrap gap-1.5">
-                    {m.attachments.map((file) => (
-                      <span
-                        key={file.id}
-                        className={`inline-flex max-w-full items-center gap-1 rounded-lg border px-2 py-1 text-[0.65rem] ${t.attachment}`}
-                      >
-                        <FileText className="h-3 w-3 shrink-0" />
-                        <span className="truncate">{file.name}</span>
-                      </span>
-                    ))}
-                  </div>
-                ) : null}
-                {m.text ? (
-                  m.role === "assistant" ? (
-                    <AssistantText text={m.text} />
-                  ) : (
-                    <p className="whitespace-pre-wrap">{m.text}</p>
-                  )
-                ) : null}
-                {m.activity?.length ? (
-                  <div className="mt-1.5 flex min-w-0 max-w-full flex-wrap gap-1">
-                    {m.activity.map((step, stepIndex) => (
-                      <span
-                        key={`${step.key}-${stepIndex}`}
-                        className={`inline-flex min-w-0 max-w-full items-start gap-1 whitespace-normal break-words rounded-md border px-1.5 py-0.5 text-[0.6rem] [overflow-wrap:anywhere] ${
-                          isDarkMode
-                            ? "border-white/10 bg-white/[0.03] text-white/50"
-                            : "border-[#e6eae3] bg-[#f6f8f3] text-[#68766c]"
-                        }`}
-                      >
-                        <Sparkles className="mt-0.5 h-2.5 w-2.5 shrink-0 opacity-70" />
-                        <span className="min-w-0">{step.label}</span>
-                      </span>
-                    ))}
-                  </div>
-                ) : null}
-                {m.citations?.length ? (
-                  <div
-                    className={`mt-2 border-t pt-1.5 text-[0.65rem] ${
-                      isDarkMode
-                        ? "border-white/10 text-white/60"
-                        : "border-[#e6eae3] text-[#68766c]"
-                    }`}
-                    aria-label="منابع پاسخ"
-                  >
-                    <p className="mb-1 font-semibold">منابع</p>
-                    <ul className="flex flex-col gap-1">
-                      {m.citations.map((citation, index) => {
-                        const reference = citation.reference ?? index + 1;
-                        const label = `${citationSourceLabel(citation)}: ${
-                          citation.title || citation.source
-                        }`;
-                        const href = safeCitationHref(citation);
-                        return (
-                          <li key={`${reference}-${citation.source}-${citation.title}`}>
-                            <span>[{reference}] </span>
-                            {href ? (
-                              <a
-                                href={href}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="break-all underline underline-offset-2"
-                              >
-                                {label}
-                              </a>
-                            ) : (
-                              <span>{label}</span>
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </div>
-                ) : null}
-              </div>
-            </div>
-          ))}
-          {busy && (
-            <div className={`flex flex-col gap-1 text-[0.7rem] ${t.sub}`}>
-              <div className="flex items-center gap-1.5">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                {liveActivities.at(-1)?.label ?? BUSY_STAGES[busyStage] ?? BUSY_STAGES[0]}
-              </div>
-              {liveActivities.slice(0, -1).map((activity) => (
-                <span key={activity.key} className="opacity-70">• {activity.label}</span>
-              ))}
-            </div>
-          )}
-          <div ref={bottomRef} />
           </div>
         </div>
-      )}
 
-      <div
-        className={
-          formPanelOpen
-            ? "relative mt-3 mb-4 w-full max-w-[52rem] shrink-0 self-center"
-            : inChat
-            ? "absolute inset-x-4 bottom-5 z-20 mx-auto w-auto max-w-[52rem]"
-            : "mt-5 w-full shrink-0"
-        }
-      >
-        <div
-          className={
-            inChat
-              ? `rounded-3xl border p-1 shadow-[0_8px_24px_rgba(40,68,61,0.14)] ${t.boxOuter}`
-              : `rounded-2xl border p-1 shadow-[0_12px_30px_rgba(40,68,61,0.12)] ${t.boxOuter}`
-          }
-          style={{ background: t.boxOuterBg }}
-        >
-          {landingPage && (
-            <div
-              className={`flex items-center gap-1.5 px-2.5 py-1.5 text-[0.7rem] ${t.banner}`}
-            >
-              <Sparkles className="h-3.5 w-3.5 text-[#4f7aab]" />
-              <span>با هوش مصنوعی کارهای اداری را سریع‌تر انجام دهید</span>
-            </div>
-          )}
-
-          <div
-            className={`px-2 pb-2 pt-1 ${
-              inChat ? "min-h-[5.25rem] rounded-[1.35rem]" : "min-h-[6.5rem] rounded-xl"
-            }`}
-            style={{ background: t.boxInnerBg }}
-          >
-          {attachments.length > 0 || uploading ? (
-            <div className="flex flex-wrap items-center gap-1.5 px-1 pt-1">
-              {attachments.map((file) => (
-                <span
-                  key={file.id}
-                  className={`inline-flex max-w-full items-center gap-1 rounded-lg border px-2 py-1 text-[0.65rem] ${t.chip}`}
-                >
-                  <FileText className="h-3 w-3 shrink-0" />
-                  <span className="max-w-[9rem] truncate">{file.name}</span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setAttachments((prev) =>
-                        prev.filter((item) => item.id !== file.id),
-                      )
-                    }
-                    aria-label={`حذف پیوست ${file.name}`}
-                    title="حذف پیوست"
-                    className="rounded p-0.5 transition-opacity hover:opacity-70"
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
-                </span>
-              ))}
-              {uploading && (
-                <span
-                  className={`inline-flex items-center gap-1 text-[0.65rem] ${t.sub}`}
-                >
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                  در حال بارگذاری...
-                </span>
-              )}
-            </div>
-          ) : null}
-          {fileError && (
-            <p className="px-1 pt-1 text-[0.65rem] font-medium text-rose-500">
-              {fileError}
-            </p>
-          )}
-          <textarea
-            ref={composerRef}
-            value={text}
-            dir="rtl"
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                void handleSend();
-              }
-            }}
-            aria-label="درخواست جدید"
-            placeholder="درخواستت را بنویس... (مثلاً: فرم مرخصی می‌خوام)"
-            className="min-h-12 max-h-44 w-full resize-none overflow-hidden bg-transparent p-2 text-right text-sm leading-6 outline-none transition-[height] duration-150 ease-out placeholder:text-current placeholder:opacity-35"
-            disabled={busy}
-          />
-
-          <div className="mt-2 flex items-center justify-between gap-2 border-t border-current/10 pt-2">
-            <div className="flex items-center gap-1.5">
-              <input
-                ref={fileInputRef}
-                type="file"
-                multiple
-                accept={ATTACHMENT_ACCEPT}
-                className="hidden"
-                onChange={(e) => void handleFiles(e.target.files)}
-              />
+        {landingPage && (
+          <div className="mt-3 grid w-full grid-cols-1 gap-2 sm:grid-cols-3">
+            {suggestions.map(({ icon: Icon, title, desc }) => (
               <button
+                key={title}
                 type="button"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={
-                  busy || uploading || attachments.length >= MAX_ATTACHMENTS
-                }
-                title="پیوست فایل"
-                className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[0.7rem] transition-colors disabled:opacity-50 ${t.chip}`}
+                onClick={() => setText(title)}
+                className={`rounded-xl border p-2.5 text-right transition-colors hover:brightness-125 ${t.card}`}
+                style={{ background: t.cardBg }}
               >
-                {uploading ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Paperclip className="h-3.5 w-3.5" />
-                )}
-                پیوست فایل
+                <div className="mb-1 flex items-center gap-1.5 text-xs font-bold">
+                  <Icon className={`h-3.5 w-3.5 ${t.iconColor}`} />
+                  {title}
+                </div>
+                <p className={`text-[0.65rem] leading-4 ${t.cardDesc}`}>{desc}</p>
               </button>
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                aria-label="ارسال درخواست"
-                disabled={(!text.trim() && attachments.length === 0) || busy || uploading}
-                onClick={() => void handleSend()}
-                className="rounded-full bg-[#15554f] p-1.5 text-white transition-colors hover:bg-[#246b61] disabled:bg-[#7fa6a1] disabled:opacity-100"
-              >
-                {busy ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <ArrowUp className="h-4 w-4" />
-                )}
-              </button>
-            </div>
+            ))}
           </div>
-          </div>
-        </div>
-      </div>
-
-      {landingPage && (
-        <div className="mt-3 grid w-full grid-cols-1 gap-2 sm:grid-cols-3">
-          {suggestions.map(({ icon: Icon, title, desc }) => (
-            <button
-              key={title}
-              type="button"
-              onClick={() => setText(title)}
-              className={`rounded-xl border p-2.5 text-right transition-colors hover:brightness-125 ${t.card}`}
-              style={{ background: t.cardBg }}
-            >
-              <div className="mb-1 flex items-center gap-1.5 text-xs font-bold">
-                <Icon className={`h-3.5 w-3.5 ${t.iconColor}`} />
-                {title}
-              </div>
-              <p className={`text-[0.65rem] leading-4 ${t.cardDesc}`}>{desc}</p>
-            </button>
-          ))}
-        </div>
-      )}
+        )}
       </div>
       {(stepper || sideForm) && (
         <aside
           id="mobile-form-panel"
           role="tabpanel"
           aria-labelledby="mobile-form-tab"
-          className={`order-1 flex min-h-0 min-w-0 w-full flex-1 items-stretch overflow-hidden xl:col-start-1 xl:row-start-1 xl:row-span-2 xl:my-2 xl:flex-none ${
-            mobileTab === "chat" ? "hidden xl:flex" : ""
-          }`}
+          className={`order-1 flex min-h-0 min-w-0 w-full flex-1 items-stretch overflow-hidden xl:col-start-1 xl:row-start-1 xl:row-span-2 xl:my-2 xl:flex-none ${mobileTab === "chat" ? "hidden xl:flex" : ""
+            }`}
           aria-label="پنل فرم و فرآیند"
         >
           {stepper ? (

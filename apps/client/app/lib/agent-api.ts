@@ -94,6 +94,7 @@ export type AgentActivity = {
 /** A leaf/grouping field exactly as the admin builder stored it. */
 export type ProcessField = {
   id?: string;
+  name?: string;
   slug?: string;
   label?: string;
   type?: string;

@@ -35,7 +35,7 @@ type Values = Record<string, Record<string, unknown>>;
 type Errors = Record<string, string>;
 
 function nameOf(field: ProcessField, index: number): string {
-  return field.slug || field.id || `field-${index + 1}`;
+  return field.name || field.slug || field.id || `field-${index + 1}`;
 }
 
 function typeOf(field: ProcessField): string {
@@ -174,13 +174,12 @@ function FieldControl({
   const type = typeOf(field);
   const name = nameOf(field, index);
   const label = field.label || name;
-  const inputCls = `mt-1 w-full rounded-xl border px-3 py-2 text-sm outline-none transition-colors ${
-    error
+  const inputCls = `mt-1 w-full rounded-xl border px-3 py-2 text-sm outline-none transition-colors ${error
       ? "border-rose-500 focus:border-rose-500"
       : isDarkMode
         ? "border-white/10 bg-white/[0.06] text-white placeholder:text-white/35 focus:border-[#4f8f83]"
         : "border-[#d5dad4] bg-white text-[#28443d] placeholder:text-[#8c9587] focus:border-[#15554f]"
-  }`;
+    }`;
   const muted = isDarkMode ? "text-white/55" : "text-[#68766c]";
 
   if (type === "hidden") return null;
@@ -188,9 +187,8 @@ function FieldControl({
   if (type === "section") {
     return (
       <div
-        className={`rounded-2xl border p-3 ${
-          isDarkMode ? "border-white/10 bg-white/[0.03]" : "border-[#e2e6e0] bg-[#fafbf8]"
-        }`}
+        className={`rounded-2xl border p-3 ${isDarkMode ? "border-white/10 bg-white/[0.03]" : "border-[#e2e6e0] bg-[#fafbf8]"
+          }`}
       >
         {label ? <p className="mb-2 text-xs font-bold">{label}</p> : null}
         <div className="space-y-3">
@@ -207,7 +205,7 @@ function FieldControl({
               }}
             />
           ))}
-      </div>
+        </div>
       </div>
     );
   }
@@ -216,9 +214,8 @@ function FieldControl({
     const amount = field.payment?.defaultAmount;
     return (
       <div
-        className={`flex items-start gap-2 rounded-xl border px-3 py-2 text-xs ${
-          isDarkMode ? "border-amber-300/20 bg-amber-300/10 text-amber-100" : "border-amber-300/50 bg-amber-50 text-[#7a5a12]"
-        }`}
+        className={`flex items-start gap-2 rounded-xl border px-3 py-2 text-xs ${isDarkMode ? "border-amber-300/20 bg-amber-300/10 text-amber-100" : "border-amber-300/50 bg-amber-50 text-[#7a5a12]"
+          }`}
       >
         <CircleDollarSign className="mt-0.5 h-4 w-4 shrink-0" />
         <span>
@@ -302,9 +299,8 @@ function FieldControl({
         {rows.map((row, rowIndex) => (
           <div
             key={`${name}-row-${rowIndex}`}
-            className={`rounded-xl border p-3 ${
-              isDarkMode ? "border-white/10 bg-white/[0.04]" : "border-[#e2e6e0] bg-[#fafbf8]"
-            }`}
+            className={`rounded-xl border p-3 ${isDarkMode ? "border-white/10 bg-white/[0.04]" : "border-[#e2e6e0] bg-[#fafbf8]"
+              }`}
           >
             <div className="mb-2 flex items-center justify-between">
               <span className={`text-[0.7rem] font-semibold ${muted}`}>ردیف {rowIndex + 1}</span>
@@ -351,13 +347,12 @@ function FieldControl({
           {(field.options ?? []).map((option) => (
             <label
               key={option}
-              className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs ${
-                value === option
+              className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs ${value === option
                   ? "border-[#15554f] bg-[#15554f]/10"
                   : isDarkMode
                     ? "border-white/10 bg-white/[0.04]"
                     : "border-[#d5dad4] bg-white"
-              }`}
+                }`}
             >
               <input
                 type="radio"
@@ -384,9 +379,8 @@ function FieldControl({
           {field.required ? " *" : ""}
         </p>
         <label
-          className={`mt-1 flex cursor-pointer items-center gap-2 rounded-xl border border-dashed px-3 py-2 text-xs ${
-            isDarkMode ? "border-white/20 text-white/70 hover:bg-white/[0.06]" : "border-[#c6cec4] text-[#40584e] hover:bg-[#f2f5ef]"
-          }`}
+          className={`mt-1 flex cursor-pointer items-center gap-2 rounded-xl border border-dashed px-3 py-2 text-xs ${isDarkMode ? "border-white/20 text-white/70 hover:bg-white/[0.06]" : "border-[#c6cec4] text-[#40584e] hover:bg-[#f2f5ef]"
+            }`}
         >
           <Paperclip className="h-3.5 w-3.5" />
           انتخاب فایل
@@ -405,9 +399,8 @@ function FieldControl({
             {files.map((file) => (
               <span
                 key={file}
-                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[0.65rem] ${
-                  isDarkMode ? "border-white/15 bg-white/[0.06]" : "border-[#d5dad4] bg-[#f6f7f4]"
-                }`}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[0.65rem] ${isDarkMode ? "border-white/15 bg-white/[0.06]" : "border-[#d5dad4] bg-[#f6f7f4]"
+                  }`}
               >
                 <FileText className="h-3 w-3" />
                 {file}
@@ -615,262 +608,272 @@ export default function ProcessStepper({
       style={{ background: cardBg }}
       aria-label={`فرایند ${payload.title}`}
     >
-        {/* header */}
-        <div className={`flex items-start justify-between gap-3 border-b px-4 py-3 ${border}`}>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-black">{payload.title}</p>
-            <div className={`mt-1 flex flex-wrap items-center gap-2 text-[0.65rem] ${muted}`}>
-              {payload.department ? (
-                <span className="inline-flex items-center gap-1">
-                  <Building2 className="h-3 w-3" />
-                  {payload.department}
-                </span>
-              ) : null}
+      {/* header */}
+      <div className={`flex items-start justify-between gap-3 border-b px-4 py-3 ${border}`}>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-black">{payload.title}</p>
+          <div className={`mt-1 flex flex-wrap items-center gap-2 text-[0.65rem] ${muted}`}>
+            {payload.department ? (
               <span className="inline-flex items-center gap-1">
-                <ChevronLeft className="h-3 w-3" />
-                {payload.steps.length} مرحله
+                <Building2 className="h-3 w-3" />
+                {payload.department}
               </span>
-              {payload.version ? <span>نسخه {payload.version}</span> : null}
-            </div>
+            ) : null}
+            <span className="inline-flex items-center gap-1">
+              <ChevronLeft className="h-3 w-3" />
+              {payload.steps.length} مرحله
+            </span>
+            {payload.version ? <span>نسخه {payload.version}</span> : null}
           </div>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          disabled={busy}
+          aria-label="بستن فرایند"
+          title={result ? "بستن" : "انصراف"}
+          className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${border} ${isDarkMode ? "hover:bg-white/10" : "hover:bg-[#eef2ea]"}`}
+        >
+          <X className="h-3.5 w-3.5" />
+          {result ? "بستن" : "انصراف"}
+        </button>
+      </div>
+
+      {result ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-12 text-center">
+          <CheckCircle2 className="h-14 w-14 text-emerald-500" />
+          <p className="text-base font-black">درخواست شما ثبت شد</p>
+          <p className={`text-xs ${muted}`}>{result.message}</p>
+          {result.trackingCode ? (
+            <p className={`rounded-xl px-3 py-2 text-sm font-bold ${soft}`} dir="ltr">
+              {result.trackingCode}
+            </p>
+          ) : null}
+          {result.case?.currentStageTitle ? (
+            <p className={`text-xs ${muted}`}>مرحله فعلی: {String(result.case.currentStageTitle)}</p>
+          ) : null}
           <button
             type="button"
             onClick={onClose}
-            disabled={busy}
-            aria-label="بستن فرایند"
-            title={result ? "بستن" : "انصراف"}
-            className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${border} ${isDarkMode ? "hover:bg-white/10" : "hover:bg-[#eef2ea]"}`}
+            className="mt-2 rounded-xl bg-[#15554f] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#246b61]"
           >
-            <X className="h-3.5 w-3.5" />
-            {result ? "بستن" : "انصراف"}
+            بستن
           </button>
         </div>
+      ) : (
+        <>
+          {/* progress rail */}
+          <div className={`flex items-center gap-1.5 overflow-x-auto border-b px-4 py-2.5 ${border}`}>
+            {collecting.map((step, position) => {
+              const done = position < index;
+              const active = position === index;
+              return (
+                <button
+                  key={step.id}
+                  type="button"
+                  onClick={() => {
+                    if (position <= index) setIndex(position);
+                  }}
+                  className={`flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[0.65rem] transition-colors ${active
+                      ? "border-[#15554f] bg-[#15554f] text-white"
+                      : done
+                        ? "border-[#15554f]/40 bg-[#15554f]/10 text-[#15554f]"
+                        : isDarkMode
+                          ? "border-white/10 text-white/50"
+                          : "border-[#dfe4dc] text-[#8c9587]"
+                    }`}
+                >
+                  {done ? <Check className="h-3 w-3" /> : <span className="font-bold">{position + 1}</span>}
+                  <span className="max-w-[8rem] truncate">{step.title}</span>
+                </button>
+              );
+            })}
+            {staffSteps.map((step) => (
+              <span
+                key={step.id}
+                className={`flex shrink-0 items-center gap-1 rounded-full border px-2 py-1 text-[0.6rem] ${isDarkMode ? "border-white/10 text-white/35" : "border-[#e6eae3] text-[#98a29a]"
+                  }`}
+                title={`این مرحله توسط ${step.responsibleUnit} انجام می‌شود`}
+              >
+                <Lock className="h-2.5 w-2.5" />
+                {step.title}
+              </span>
+            ))}
+          </div>
 
-        {result ? (
-          <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-12 text-center">
-            <CheckCircle2 className="h-14 w-14 text-emerald-500" />
-            <p className="text-base font-black">درخواست شما ثبت شد</p>
-            <p className={`text-xs ${muted}`}>{result.message}</p>
-            {result.trackingCode ? (
-              <p className={`rounded-xl px-3 py-2 text-sm font-bold ${soft}`} dir="ltr">
-                {result.trackingCode}
+          {/* body */}
+          <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
+            {payload.guidance ? (
+              <div className={`flex items-start gap-2 rounded-xl px-3 py-2 text-[0.7rem] leading-5 ${soft}`}>
+                <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#15554f]" />
+                <span>{payload.guidance}</span>
+              </div>
+            ) : null}
+
+            {current ? (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-sm font-black">
+                    مرحله {current.index}: {current.title}
+                  </h2>
+                  <div className={`flex items-center gap-2 text-[0.65rem] ${muted}`}>
+                    <span className="inline-flex items-center gap-1">
+                      <Building2 className="h-3 w-3" />
+                      {current.responsibleUnit}
+                    </span>
+                    {current.slaDays > 0 ? (
+                      <span className="inline-flex items-center gap-1">
+                        <Clock3 className="h-3 w-3" />
+                        {current.slaDays} روز
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
+
+                {current.guidance ? (
+                  <div
+                    className={`rounded-xl border-r-4 border-[#15554f] px-3 py-2 text-[0.72rem] leading-6 ${isDarkMode ? "bg-white/[0.04]" : "bg-[#f6f8f3]"
+                      }`}
+                  >
+                    راهنمای این مرحله: {current.guidance}
+                  </div>
+                ) : null}
+
+                {current.forms.length === 0 ? (
+                  <p className={`text-xs ${muted}`}>این مرحله فرمی برای تکمیل ندارد.</p>
+                ) : null}
+
+                {current.forms.map((form) => (
+                  <section
+                    key={form.form_id}
+                    className={`rounded-2xl border p-3 ${border} ${isDarkMode ? "bg-white/[0.02]" : "bg-white"}`}
+                  >
+                    <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-black">{form.title}</p>
+                      <span className={`rounded-full px-2 py-0.5 text-[0.6rem] ${soft}`}>فرم مرحله</span>
+                    </div>
+                    {form.description ? <p className={`mb-2 text-[0.68rem] leading-5 ${muted}`}>{form.description}</p> : null}
+                    {form.guidance ? (
+                      <p
+                        className={`mb-2 rounded-lg border px-2 py-1.5 text-[0.68rem] leading-5 ${isDarkMode ? "border-cyan-300/20 bg-cyan-300/10 text-cyan-100" : "border-cyan-200 bg-cyan-50 text-[#15554f]"
+                          }`}
+                      >
+                        راهنمای فرم: {form.guidance}
+                      </p>
+                    ) : null}
+                    {form.missing ? (
+                      <p className="text-[0.68rem] text-rose-500">این فرم در سامانه یافت نشد؛ با پشتیبانی تماس بگیرید.</p>
+                    ) : null}
+                    {form.rules && form.rules.length > 0 ? (
+                      <ul className={`mb-2 list-disc space-y-0.5 pr-4 text-[0.65rem] ${muted}`}>
+                        {form.rules.map((rule) => (
+                          <li key={rule}>{rule}</li>
+                        ))}
+                      </ul>
+                    ) : null}
+
+                    <div className="space-y-3">
+                      {(form.fields ?? []).map((field, fieldIndex) => {
+                        const fieldName = nameOf(field, fieldIndex);
+                        const isSection = typeOf(field) === "section";
+                        const formValues = values[form.form_id] ?? {};
+
+                        return (
+                          <FieldControl
+                            key={`${form.form_id}-${fieldName}`}
+                            field={field}
+                            index={fieldIndex}
+                            value={isSection ? formValues : formValues[fieldName]}
+                            error={errors[form.form_id]?.[fieldName]}
+                            isDarkMode={isDarkMode}
+                            onChange={(next) => {
+                              if (isSection && next && typeof next === "object" && !Array.isArray(next)) {
+                                setValues((prev) => ({
+                                  ...prev,
+                                  [form.form_id]: {
+                                    ...(prev[form.form_id] ?? {}),
+                                    ...(next as Record<string, unknown>),
+                                  },
+                                }));
+                                return;
+                              }
+                              setFieldValue(form.form_id, fieldName, next);
+                            }}
+                          />
+                        );
+                      })}
+                    </div>
+                  </section>
+                ))}
+
+                {staffSteps.length > 0 ? (
+                  <div className={`rounded-xl border border-dashed px-3 py-2 text-[0.65rem] leading-5 ${border} ${muted}`}>
+                    پس از ثبت:{" "}
+                    {staffSteps.map((step) => `${step.title} (${step.responsibleUnit})`).join(" ← ")}
+                  </div>
+                ) : null}
+              </>
+            ) : (
+              <p className={`text-xs ${muted}`}>فرمی برای تکمیل در این فرایند تعریف نشده است.</p>
+            )}
+          </div>
+
+          {/* footer */}
+          <div className={`space-y-2 border-t px-4 py-3 ${border}`}>
+            {payload.submittedToday ? (
+              <p className="rounded-lg border border-amber-400/30 bg-amber-400/10 px-2 py-1.5 text-[0.68rem] text-amber-700">
+                شما امروز یک درخواست ثبت کرده‌اید؛ هر کاربر در هر روز فقط یک درخواست می‌تواند ثبت کند.
               </p>
             ) : null}
-            {result.case?.currentStageTitle ? (
-              <p className={`text-xs ${muted}`}>مرحله فعلی: {String(result.case.currentStageTitle)}</p>
+            {payload.canSubmit === false ? (
+              <p className={`rounded-lg border px-2 py-1.5 text-[0.68rem] ${border} ${muted}`}>
+                این مرحله از طریق ثبت درخواست جدید قابل ارسال نیست؛ از پرونده‌های ارجاع‌شده برای اقدام استفاده کنید.
+              </p>
             ) : null}
-            <button
-              type="button"
-              onClick={onClose}
-              className="mt-2 rounded-xl bg-[#15554f] px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#246b61]"
-            >
-              بستن
-            </button>
-          </div>
-        ) : (
-          <>
-            {/* progress rail */}
-            <div className={`flex items-center gap-1.5 overflow-x-auto border-b px-4 py-2.5 ${border}`}>
-              {collecting.map((step, position) => {
-                const done = position < index;
-                const active = position === index;
-                return (
-                  <button
-                    key={step.id}
-                    type="button"
-                    onClick={() => {
-                      if (position <= index) setIndex(position);
-                    }}
-                    className={`flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[0.65rem] transition-colors ${
-                      active
-                        ? "border-[#15554f] bg-[#15554f] text-white"
-                        : done
-                          ? "border-[#15554f]/40 bg-[#15554f]/10 text-[#15554f]"
-                          : isDarkMode
-                            ? "border-white/10 text-white/50"
-                            : "border-[#dfe4dc] text-[#8c9587]"
-                    }`}
-                  >
-                    {done ? <Check className="h-3 w-3" /> : <span className="font-bold">{position + 1}</span>}
-                    <span className="max-w-[8rem] truncate">{step.title}</span>
-                  </button>
-                );
-              })}
-              {staffSteps.map((step) => (
-                <span
-                  key={step.id}
-                  className={`flex shrink-0 items-center gap-1 rounded-full border px-2 py-1 text-[0.6rem] ${
-                    isDarkMode ? "border-white/10 text-white/35" : "border-[#e6eae3] text-[#98a29a]"
+            {submitError ? (
+              <p className="rounded-lg border border-rose-500/25 bg-rose-500/10 px-2 py-1.5 text-[0.68rem] text-rose-600">{submitError}</p>
+            ) : null}
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={goBack}
+                disabled={index === 0 || busy}
+                className={`inline-flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors disabled:opacity-40 ${border} ${isDarkMode ? "hover:bg-white/10" : "hover:bg-[#eef2ea]"
                   }`}
-                  title={`این مرحله توسط ${step.responsibleUnit} انجام می‌شود`}
-                >
-                  <Lock className="h-2.5 w-2.5" />
-                  {step.title}
-                </span>
-              ))}
-            </div>
+              >
+                <ArrowRight className="h-3.5 w-3.5" />
+                مرحله قبل
+              </button>
 
-            {/* body */}
-            <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
-              {payload.guidance ? (
-                <div className={`flex items-start gap-2 rounded-xl px-3 py-2 text-[0.7rem] leading-5 ${soft}`}>
-                  <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#15554f]" />
-                  <span>{payload.guidance}</span>
-                </div>
-              ) : null}
+              <span className={`text-[0.65rem] ${muted}`}>
+                {collecting.length > 0 ? `${index + 1} از ${collecting.length}` : "—"}
+              </span>
 
-              {current ? (
-                <>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-sm font-black">
-                      مرحله {current.index}: {current.title}
-                    </h2>
-                    <div className={`flex items-center gap-2 text-[0.65rem] ${muted}`}>
-                      <span className="inline-flex items-center gap-1">
-                        <Building2 className="h-3 w-3" />
-                        {current.responsibleUnit}
-                      </span>
-                      {current.slaDays > 0 ? (
-                        <span className="inline-flex items-center gap-1">
-                          <Clock3 className="h-3 w-3" />
-                          {current.slaDays} روز
-                        </span>
-                      ) : null}
-                    </div>
-                  </div>
-
-                  {current.guidance ? (
-                    <div
-                      className={`rounded-xl border-r-4 border-[#15554f] px-3 py-2 text-[0.72rem] leading-6 ${
-                        isDarkMode ? "bg-white/[0.04]" : "bg-[#f6f8f3]"
-                      }`}
-                    >
-                      راهنمای این مرحله: {current.guidance}
-                    </div>
-                  ) : null}
-
-                  {current.forms.length === 0 ? (
-                    <p className={`text-xs ${muted}`}>این مرحله فرمی برای تکمیل ندارد.</p>
-                  ) : null}
-
-                  {current.forms.map((form) => (
-                    <section
-                      key={form.form_id}
-                      className={`rounded-2xl border p-3 ${border} ${isDarkMode ? "bg-white/[0.02]" : "bg-white"}`}
-                    >
-                      <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-xs font-black">{form.title}</p>
-                        <span className={`rounded-full px-2 py-0.5 text-[0.6rem] ${soft}`}>فرم مرحله</span>
-                      </div>
-                      {form.description ? <p className={`mb-2 text-[0.68rem] leading-5 ${muted}`}>{form.description}</p> : null}
-                      {form.guidance ? (
-                        <p
-                          className={`mb-2 rounded-lg border px-2 py-1.5 text-[0.68rem] leading-5 ${
-                            isDarkMode ? "border-cyan-300/20 bg-cyan-300/10 text-cyan-100" : "border-cyan-200 bg-cyan-50 text-[#15554f]"
-                          }`}
-                        >
-                          راهنمای فرم: {form.guidance}
-                        </p>
-                      ) : null}
-                      {form.missing ? (
-                        <p className="text-[0.68rem] text-rose-500">این فرم در سامانه یافت نشد؛ با پشتیبانی تماس بگیرید.</p>
-                      ) : null}
-                      {form.rules && form.rules.length > 0 ? (
-                        <ul className={`mb-2 list-disc space-y-0.5 pr-4 text-[0.65rem] ${muted}`}>
-                          {form.rules.map((rule) => (
-                            <li key={rule}>{rule}</li>
-                          ))}
-                        </ul>
-                      ) : null}
-
-                      <div className="space-y-3">
-                        {(form.fields ?? []).map((field, fieldIndex) => {
-                          const fieldName = nameOf(field, fieldIndex);
-                          return (
-                            <FieldControl
-                              key={`${form.form_id}-${fieldName}`}
-                              field={field}
-                              index={fieldIndex}
-                              value={(values[form.form_id] ?? {})[fieldName]}
-                              error={errors[form.form_id]?.[fieldName]}
-                              isDarkMode={isDarkMode}
-                              onChange={(next) => setFieldValue(form.form_id, fieldName, next)}
-                            />
-                          );
-                        })}
-                      </div>
-                    </section>
-                  ))}
-
-                  {staffSteps.length > 0 ? (
-                    <div className={`rounded-xl border border-dashed px-3 py-2 text-[0.65rem] leading-5 ${border} ${muted}`}>
-                      پس از ثبت:{" "}
-                      {staffSteps.map((step) => `${step.title} (${step.responsibleUnit})`).join(" ← ")}
-                    </div>
-                  ) : null}
-                </>
-              ) : (
-                <p className={`text-xs ${muted}`}>فرمی برای تکمیل در این فرایند تعریف نشده است.</p>
-              )}
-            </div>
-
-            {/* footer */}
-            <div className={`space-y-2 border-t px-4 py-3 ${border}`}>
-              {payload.submittedToday ? (
-                <p className="rounded-lg border border-amber-400/30 bg-amber-400/10 px-2 py-1.5 text-[0.68rem] text-amber-700">
-                  شما امروز یک درخواست ثبت کرده‌اید؛ هر کاربر در هر روز فقط یک درخواست می‌تواند ثبت کند.
-                </p>
-              ) : null}
-              {payload.canSubmit === false ? (
-                <p className={`rounded-lg border px-2 py-1.5 text-[0.68rem] ${border} ${muted}`}>
-                  این مرحله از طریق ثبت درخواست جدید قابل ارسال نیست؛ از پرونده‌های ارجاع‌شده برای اقدام استفاده کنید.
-                </p>
-              ) : null}
-              {submitError ? (
-                <p className="rounded-lg border border-rose-500/25 bg-rose-500/10 px-2 py-1.5 text-[0.68rem] text-rose-600">{submitError}</p>
-              ) : null}
-              <div className="flex items-center justify-between gap-2">
+              {isLast ? (
                 <button
                   type="button"
-                  onClick={goBack}
-                  disabled={index === 0 || busy}
-                  className={`inline-flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors disabled:opacity-40 ${border} ${
-                    isDarkMode ? "hover:bg-white/10" : "hover:bg-[#eef2ea]"
-                  }`}
+                  onClick={() => void submit()}
+                  disabled={busy || payload.submittedToday === true || payload.canSubmit === false}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#15554f] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#246b61] disabled:opacity-60"
                 >
-                  <ArrowRight className="h-3.5 w-3.5" />
-                  مرحله قبل
+                  {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                  ثبت نهایی درخواست
                 </button>
-
-                <span className={`text-[0.65rem] ${muted}`}>
-                  {collecting.length > 0 ? `${index + 1} از ${collecting.length}` : "—"}
-                </span>
-
-                {isLast ? (
-                  <button
-                    type="button"
-                    onClick={() => void submit()}
-                    disabled={busy || payload.submittedToday === true || payload.canSubmit === false}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#15554f] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#246b61] disabled:opacity-60"
-                  >
-                    {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-                    ثبت نهایی درخواست
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={goNext}
-                    disabled={busy}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#15554f] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#246b61] disabled:opacity-60"
-                  >
-                    مرحله بعد
-                    <ArrowLeft className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={goNext}
+                  disabled={busy}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#15554f] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#246b61] disabled:opacity-60"
+                >
+                  مرحله بعد
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
-          </>
-        )}
-      </div>
+          </div>
+        </>
+      )}
+    </div>
   );
 }

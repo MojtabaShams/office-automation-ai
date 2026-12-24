@@ -67,7 +67,7 @@ class Settings(BaseSettings):
     # Legacy single-model fallback (used only when no GapGPT key is configured).
     GROQ_API_KEY: str = ""
     GROQ_BASE_URL: str = "https://api.groq.com/openai/v1"
-    GROQ_MODEL: str = "openai/gpt-oss-120b"
+    GROQ_MODEL: str = ""
     GROQ_TEMPERATURE: float = 0.2
     GROQ_MAX_TOKENS: int = 1200
     OPENAI_API_KEY: str = ""
@@ -80,9 +80,9 @@ class Settings(BaseSettings):
     # reached through the same client. Leave the key empty for fallback mode.
     GAPGPT_API_KEY: str = ""
     GAPGPT_BASE_URL: str = "https://api.gapgpt.app/v1"
-    GAPGPT_MODEL_GEMINI: str = "gemini-2.5-flash"
-    GAPGPT_MODEL_CHATGPT: str = "gpt-4o-mini"
-    GAPGPT_MODEL_CLAUDE: str = "claude-sonnet-4"
+    GAPGPT_MODEL_GEMINI: str = "gemini-4-carbon"
+    GAPGPT_MODEL_CHATGPT: str = "gpt-5.6-sol"
+    GAPGPT_MODEL_CLAUDE: str = "claude-sonnet-5-5"
     AGENT_ENSEMBLE_ENABLED: bool = True
     #: Independent comparison/synthesis call that picks or merges the best answer.
     AGENT_ENSEMBLE_JUDGE_ENABLED: bool = True
