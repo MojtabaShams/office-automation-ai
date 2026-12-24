@@ -107,9 +107,11 @@ def _pending_leave_slots(db: Session, session: ChatSession | None) -> dict | Non
 def _looks_like_field_question(message: str) -> bool:
     lowered = message.lower()
     markers = (
-        "فیلد", "منظور از", "چگونه پر", "چطور پر", "چی بنویسم", "چه چیزی بنویسم",
-        "چه معنایی", "یعنی چی", "راهنمایی", "what does", "how should i fill",
-        "how to fill", "field", "reason",
+        "فیلد", "منظور از", "چگونه پر", "چطور پر", "چطوری پر", "چطوری میتونم پر",
+        "چطوری می‌تونم پر", "چی بنویسم", "چه چیزی بنویسم", "چه بنویسم",
+        "چه معنایی", "یعنی چی", "راهنمایی", "چندتا مثال", "چند تا مثال", "مثال بزن",
+        "چیه", "چیست", "how should i fill", "how to fill", "field", "reason",
+        "دلیل مرخصی", "علت مرخصی",
     )
     return any(marker in lowered for marker in markers)
 
@@ -182,6 +184,21 @@ def _prefill_stepper_for_turn(
         user_context=intent_service.user_context(user),
     )
 
+_ANAPHORA = ("همان", "همون", "بالا", "قبلاً", "قبلی", "گفتم", "گفته بودم")
+
+def _looks_like_reference(message: str) -> bool:
+    return any(marker in (message or "") for marker in _ANAPHORA)
+
+def _entities_from_session(db, session, current_message: str) -> dict:
+    """Extract entities from recent chat history + current message."""
+    merged: dict = {}
+    if session is not None:
+        history = memory_service.history_for_agent(db, session)
+        for item in history:
+            if item.get("role") == "user" and item.get("content"):
+                merged.update(intent_service.extract_entities(item["content"]))
+    merged.update(intent_service.extract_entities(current_message or ""))
+    return merged
 
 def handle_chat(
     db: Session,
@@ -214,15 +231,15 @@ def handle_chat(
 
     if intent == "close_form":
         reply = (
-            "باشه، پنل بسته شد. بستن پنل وضعیت درخواست‌های ثبت‌شده را تغییر نمی‌دهد. "
-            "برای درخواست دیگری چه کمکی از دستم برمی‌آید؟"
+             " صفحه درخواست شما بسته شد، "
+            "اگر درخواست دیگری دارید بفرمایید تا آن را انجام دهم"
         )
         if session is not None:
             session_repo.add_message(
                 db, session, role="user", content=message, intent="form_closed"
             )
             session_repo.set_pending_form(db, session, None)
-            session_repo.set_guidance(db, session, process_id=None, stage=None)
+            session_repo.set_guidance(db, session, process_id=None, stage="")
             session_repo.add_message(
                 db, session, role="assistant", content=reply, intent="form_closed"
             )
@@ -278,7 +295,7 @@ def handle_chat(
     ):
         activity.record("slot_filling")
         activity.record("duration")
-    current_entities = intent_service.extract_entities(message)
+    current_entities = _entities_from_session(db, session, message)
     is_slot_continuation = bool(
         pending_slots is not None
         and _looks_like_leave_date_answer(message, current_entities)
@@ -381,7 +398,7 @@ def handle_chat(
         process_id = _resolve_process_id(db, ("mission", "ماموریت"), user)
         if process_id:
             try:
-                entities = intent_service.extract_entities(message)
+                entities = _entities_from_session(db, session, message)
                 prefill = intent_service.build_prefill(
                     "mission_request",
                     entities,
@@ -456,7 +473,7 @@ def handle_chat(
         )
         if process_id:
             try:
-                entities = intent_service.extract_entities(message)
+                entities = _entities_from_session(db, session, message)
                 prefill = intent_service.build_prefill(
                     "construction_permit",
                     entities,
@@ -572,7 +589,7 @@ def handle_chat(
         if previous_pending is not None:
             session_repo.set_pending_form(db, session, None)
         if previous_process is not None or previous_stage is not None:
-            session_repo.set_guidance(db, session, process_id=None, stage=None)
+            session_repo.set_guidance(db, session, process_id=process_id, stage="stepper")
     elif result.pending_form_id != previous_pending:
         session_repo.set_pending_form(db, session, result.pending_form_id)
 

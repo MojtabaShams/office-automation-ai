@@ -60,7 +60,7 @@ _OUT_OF_SCOPE_PATTERNS = (
     ),
     re.compile(r"(?:(?:یه|یک)?\s*جوک|لطیفه|\btell\s+me\s+a\s+joke\b|\bjoke\b)"),
     re.compile(
-        r"(?:حالت\s*چطوره|چه\s*خبر|چطوری\s*\??|\bhow\s+are\s+you\b)"
+        r"(?:حالت\s*چطوره|چه\s*خبر\s*\??|\bhow\s+are\s+you\b)"
     ),
     re.compile(r"(?:سیاست|انتخابات|حزب\s*سیاسی|\bpolitics\b|\belection\b)"),
     re.compile(
